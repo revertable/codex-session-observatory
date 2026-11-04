@@ -6,6 +6,31 @@
 
 Codex Session Observatory is a Windows desktop tool for browsing and reading local Codex session records. Explore a transcript, gather the messages you need, copy a useful view, or export a complete session as a structured Worklog. Plain `.jsonl` and compressed `.jsonl.zst` records are processed locally without rewriting the originals.
 
+## Screenshots
+
+The Sessions, Transcript, and Collection panels, shown with a fictional reading-list project:
+
+![Sessions, Transcript, and Collection in the default Terminal Style](docs/images/terminal.png)
+
+<details>
+<summary>More themes: Markdown Style, DM Style, and DM Style (Dark)</summary>
+
+**DM Style**
+
+![The demo workspace in DM Style](docs/images/workspace.png)
+
+**DM Style (Dark)**
+
+![The demo workspace in DM Style (Dark)](docs/images/dm-dark.png)
+
+**Markdown Style**
+
+![The demo workspace in Markdown Style](docs/images/markdown.png)
+
+</details>
+
+These screenshots render the app's frontend with [synthetic demo records](sample-data/readme-demo). All messages, session titles, IDs, and displayed paths are fictional.
+
 ## Design philosophy
 
 I develop and maintain this independently as a personal, one-developer project. I also use it continuously in my own Codex work. Development is **Validation-first**: I add capabilities whose usefulness becomes clear in actual use, and investigate and verify problems before changing behavior.

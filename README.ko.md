@@ -6,6 +6,31 @@
 
 Codex Session Observatory는 로컬 Codex 세션 기록을 탐색하고 읽는 Windows 데스크톱 도구입니다. 대화를 살펴보고, 필요한 메시지를 모으고, 현재 표현을 복사하거나 전체 세션을 구조화된 Worklog로 내보냅니다. 일반 `.jsonl`과 압축 `.jsonl.zst`를 로컬에서 처리하며 원본을 다시 쓰지 않습니다.
 
+## 스크린샷
+
+가상의 독서 목록 프로젝트로 구성한 Sessions, Transcript, Collection 화면입니다.
+
+![기본 테마인 Terminal Style의 세션 탐색, 대화, Collection 화면](docs/images/terminal.png)
+
+<details>
+<summary>다른 테마 보기: Markdown Style, DM Style, DM Style (Dark)</summary>
+
+**DM Style**
+
+![DM Style의 데모 작업 화면](docs/images/workspace.png)
+
+**DM Style (Dark)**
+
+![DM Style (Dark)의 데모 작업 화면](docs/images/dm-dark.png)
+
+**Markdown Style**
+
+![Markdown Style의 데모 작업 화면](docs/images/markdown.png)
+
+</details>
+
+앱의 프런트엔드에 [가상 데모 기록](sample-data/readme-demo)을 표시해 촬영했습니다. 메시지, 세션 제목, ID, 표시 경로는 모두 가상으로 구성했습니다.
+
 ## 개발 철학
 
 저는 이 도구를 독립적으로 개발하고 유지보수하는 1인 개발자입니다. 개인 프로젝트이자 제가 실제 Codex 작업에서 지속적으로 사용하는 도구이기도 합니다. 개발은 **Validation-first** 원칙을 따릅니다. 실사용에서 필요성이 확인된 기능을 반영하고, 발견한 문제는 조사와 검증을 거쳐 개선합니다.

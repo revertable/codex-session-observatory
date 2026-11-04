@@ -1,0 +1,3 @@
+{"type":"session_meta","timestamp":"2026-10-19T01:00:00Z","payload":{"id":"00000000-0000-4000-8000-000000000006","timestamp":"2026-10-19T01:00:00Z","originator":"codex_cli","thread_source":"user","source":"cli"}}
+{"type":"event_msg","timestamp":"2026-10-19T01:00:00.000Z","payload":{"type":"user_message","message":"Let us work on the reading-list demo: improve markdown tables."}}
+{"type":"event_msg","timestamp":"2026-10-19T01:01:00.000Z","payload":{"type":"agent_message","message":"The demo task is ready for review."}}
