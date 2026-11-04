@@ -29,8 +29,6 @@ The Sessions, Transcript, and Collection panels, shown with a fictional reading-
 
 </details>
 
-These screenshots render the app's frontend with [synthetic demo records](sample-data/readme-demo). All messages, session titles, IDs, and displayed paths are fictional.
-
 ## Design philosophy
 
 I develop and maintain this independently as a personal, one-developer project. I also use it continuously in my own Codex work. Development is **Validation-first**: I add capabilities whose usefulness becomes clear in actual use, and investigate and verify problems before changing behavior.
