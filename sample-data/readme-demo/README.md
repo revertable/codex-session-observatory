@@ -8,7 +8,7 @@ Dates are fixed for a consistent presentation.
 The other seven JSONL files provide short companion sessions.
 `session_index.jsonl` supplies the fictional Navigator titles.
 
-The screenshots render the current Svelte frontend in an isolated browser
+The screenshots render the v2.1.0 Svelte frontend, including its search controls, in an isolated browser
 profile. A documentation-only command adapter supplies the demo records and
 the fictional display root `C:/Demo/ReadingList/sessions`; it does not read the
 developer's Codex home. The images capture only the app viewport at 1600 × 1000,
