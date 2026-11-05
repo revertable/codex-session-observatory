@@ -1,6 +1,6 @@
 //! Read-only title-first search with parser-grounded YOU-message fallback.
 use super::{
-    load_file,
+    load_selected_file,
     navigator::{NavigatorSnapshot, resolve_snapshot_item},
 };
 use crate::{
@@ -47,7 +47,7 @@ pub fn search_snapshot(
         } else {
             // Validate the immutable entry again before opening a potentially replaced source.
             let parsed = resolve_snapshot_item(source, item)
-                .and_then(|path| load_file(path).map_err(ErrorResponseDto::from_io));
+                .and_then(|path| load_selected_file(&path).map_err(ErrorResponseDto::from_io));
             match parsed {
                 Ok(loaded) => {
                     if loaded

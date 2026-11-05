@@ -84,16 +84,8 @@ pub fn collect_snapshot(home: &Path) -> io::Result<NavigatorSnapshot> {
     let mut observed_paths = HashSet::new();
     let mut by_identity: HashMap<String, SessionSummaryDto> = HashMap::new();
     for candidate in files {
-        let path = match source::resolve_path(&candidate).and_then(|path| {
-            if is_link(&path) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Linked session source",
-                ));
-            }
-            fs::canonicalize(path)
-        }) {
-            Ok(path) if path.starts_with(&root) && !is_link(&path) => path,
+        let path = match resolve_snapshot_source(&candidate, &root) {
+            Ok(path) => path,
             _ => {
                 diagnostics.unreadable_files += 1;
                 continue;
@@ -153,6 +145,25 @@ pub fn collect_snapshot(home: &Path) -> io::Result<NavigatorSnapshot> {
         items,
         diagnostics,
     })
+}
+
+fn resolve_snapshot_source(candidate: &Path, root: &Path) -> io::Result<PathBuf> {
+    let path = source::resolve_path(candidate).and_then(|path| {
+        if is_link(&path) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Linked session source",
+            ));
+        }
+        fs::canonicalize(path)
+    })?;
+    if !path.starts_with(root) || is_link(&path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Session source is outside the root or linked",
+        ));
+    }
+    Ok(path)
 }
 
 fn is_link(path: &Path) -> bool {
@@ -243,7 +254,7 @@ fn summarize(
     db: &HashMap<String, metadata::ThreadMetadata>,
     index: &HashMap<String, String>,
 ) -> io::Result<Option<SessionSummaryDto>> {
-    let inspection = inspect_reader(source::open_reader(path)?)?;
+    let inspection = inspect_reader(source::open_selected_reader(path)?)?;
     if inspection.classification == SessionClassification::GuardianReview {
         return Ok(None);
     }
@@ -562,7 +573,7 @@ pub(super) fn resolve_snapshot_item(
             "The session path has changed. Reload Sessions.",
         ));
     }
-    let inspection = source::open_reader(&path)
+    let inspection = source::open_selected_reader(&path)
         .and_then(inspect_reader)
         .map_err(|_| {
             error(
@@ -601,6 +612,127 @@ fn page(id: &str, snapshot: &NavigatorSnapshot, offset: usize) -> SessionPageDto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct SelectedSourceFixture(PathBuf);
+    impl SelectedSourceFixture {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/selected-source-tests");
+            fs::create_dir_all(&base).unwrap();
+            loop {
+                let path = base.join(format!(
+                    "{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match fs::create_dir(&path) {
+                    Ok(()) => return Self(fs::canonicalize(path).unwrap()),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => panic!("create selected-source fixture: {error}"),
+                }
+            }
+        }
+        fn write(&self, compressed: bool, id: &str) -> PathBuf {
+            let text = format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"timestamp\":\"2026-11-01T00:00:00Z\"}}}}\n{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"user_message\",\"message\":\"Request from {id}\"}}}}\n"
+            );
+            let path = self.0.join(if compressed {
+                "session.jsonl.zst"
+            } else {
+                "session.jsonl"
+            });
+            let bytes = if compressed {
+                zstd::stream::encode_all(text.as_bytes(), 3).unwrap()
+            } else {
+                text.into_bytes()
+            };
+            fs::write(&path, bytes).unwrap();
+            path
+        }
+        fn summarize(&self, selected: &Path) -> io::Result<Option<SessionSummaryDto>> {
+            summarize(selected, &self.0, &HashMap::new(), &HashMap::new())
+        }
+    }
+    impl Drop for SelectedSourceFixture {
+        fn drop(&mut self) {
+            use std::io::Write;
+            if let Err(error) = fs::remove_dir_all(&self.0) {
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "Selected-source fixture cleanup failed: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_compressed_source_stays_selected_when_plain_sibling_appears() {
+        let f = SelectedSourceFixture::new();
+        let packed = f.write(true, "selected-packed");
+        let selected = resolve_snapshot_source(&packed, &f.0).unwrap();
+        assert_eq!(selected, packed);
+        // Insert the sibling after the same validation used by collect_snapshot.
+        f.write(false, "new-plain");
+        let summary = f.summarize(&selected).unwrap().unwrap();
+        assert_eq!(summary.thread_id.as_deref(), Some("selected-packed"));
+        assert_eq!(summary.path, selected.to_string_lossy());
+    }
+
+    #[test]
+    fn validated_source_removal_does_not_fall_back_to_sibling() {
+        for compressed in [false, true] {
+            let f = SelectedSourceFixture::new();
+            let original = f.write(compressed, "selected");
+            let selected = resolve_snapshot_source(&original, &f.0).unwrap();
+            f.write(!compressed, "other-format");
+            fs::remove_file(original).unwrap();
+            let error = f
+                .summarize(&selected)
+                .expect_err("selected source must remain required");
+            assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        }
+    }
+
+    #[test]
+    fn validated_compressed_target_keeps_identity_and_transcript_after_plain_appears() {
+        let f = SelectedSourceFixture::new();
+        let packed = f.write(true, "selected-packed");
+        let item = f.summarize(&packed).unwrap().unwrap();
+        let snapshot = NavigatorSnapshot {
+            sessions_root: f.0.to_string_lossy().into_owned(),
+            items: vec![item],
+            diagnostics: NavigatorDiagnosticsDto::default(),
+        };
+        let selected = resolve_snapshot_item(&snapshot, &snapshot.items[0]).unwrap();
+        f.write(false, "new-plain");
+        let loaded = super::super::load_selected_file(&selected).unwrap();
+        assert_eq!(
+            loaded
+                .descriptor
+                .identity
+                .as_ref()
+                .unwrap()
+                .thread_id
+                .as_deref(),
+            Some("selected-packed")
+        );
+        assert!(
+            loaded
+                .into_compatible_chat_log()
+                .entries
+                .iter()
+                .any(|entry| entry.content == "Request from selected-packed")
+        );
+        // A later operation still applies the normal initial-selection policy.
+        assert_eq!(
+            resolve_snapshot_item(&snapshot, &snapshot.items[0])
+                .unwrap_err()
+                .error
+                .code,
+            "navigator_source_changed"
+        );
+    }
+
     #[test]
     fn configured_home_is_authoritative_even_when_missing_and_blank_uses_default() {
         assert_eq!(

@@ -104,16 +104,21 @@ impl LoadedSession {
 pub fn load_file(path: impl AsRef<Path>) -> io::Result<LoadedSession> {
     let path = path.as_ref();
     let path = source::resolve_path(path)?;
-    let mut reader = source::open_reader(&path)?;
+    load_selected_file(&path)
+}
+
+/// Keep one selected path for both inspection and transcript parsing.
+pub(crate) fn load_selected_file(path: &Path) -> io::Result<LoadedSession> {
+    let mut reader = source::open_selected_reader(path)?;
     let descriptor = SessionDescriptor::from(inspect_reader(&mut reader)?);
     let outcome = match descriptor.route {
         SessionRoute::OrdinaryTranscript => SessionProcessingOutcome::OrdinaryTranscript(
-            parser::parse_reader(source::open_reader(&path)?)?,
+            parser::parse_reader(source::open_selected_reader(path)?)?,
         ),
         SessionRoute::Specialized(classification) => {
             // Validate the compressed frame even though specialized sessions do
             // not enter the ordinary transcript parser.
-            if source::is_compressed(&path) {
+            if source::is_compressed(path) {
                 io::copy(&mut reader, &mut io::sink())?;
             }
             process_specialized_session(classification)

@@ -67,8 +67,20 @@ pub fn resolve_path(path: &Path) -> io::Result<PathBuf> {
 /// No decoded file is materialized and the source is opened read-only.
 pub fn open_reader(path: &Path) -> io::Result<Box<dyn Read>> {
     let path = resolve_path(path)?;
-    let file = File::open(&path)?;
-    if is_compressed(&path) {
+    open_selected_reader(&path)
+}
+
+/// Open exactly the source selected by the caller, without sibling resolution.
+/// Callers are responsible for selecting and validating the path beforehand.
+pub fn open_selected_reader(path: &Path) -> io::Result<Box<dyn Read>> {
+    let file = File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Session source is not a file",
+        ));
+    }
+    if is_compressed(path) {
         Ok(Box::new(zstd::stream::read::Decoder::new(file)?))
     } else {
         Ok(Box::new(file))

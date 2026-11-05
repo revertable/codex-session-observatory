@@ -194,6 +194,113 @@ fn refresh_resolves_both_directions_and_prefers_plain_siblings() {
 }
 
 #[test]
+fn selected_reader_keeps_compressed_source_when_plain_appears_after_selection() {
+    let f = Fixture::new();
+    let text = ordinary();
+    let packed = f.write("selected.jsonl.zst", &compressed(&text));
+    let selected = fs::canonicalize(source::resolve_path(&packed).unwrap()).unwrap();
+    let other = ordinary().replace("synthetic request", "new plain request");
+    let plain = f.write("selected.jsonl", other.as_bytes());
+    let mut decoded = String::new();
+    source::open_selected_reader(&selected)
+        .unwrap()
+        .read_to_string(&mut decoded)
+        .unwrap();
+    assert_eq!(decoded, text);
+    assert_eq!(source::resolve_path(&packed).unwrap(), plain);
+    let mut fresh = String::new();
+    source::open_reader(&packed)
+        .unwrap()
+        .read_to_string(&mut fresh)
+        .unwrap();
+    assert_eq!(fresh, other);
+}
+
+#[test]
+fn selected_reader_does_not_fall_back_when_either_format_disappears() {
+    for packed in [false, true] {
+        let f = Fixture::new();
+        let name = if packed {
+            "selected.jsonl.zst"
+        } else {
+            "selected.jsonl"
+        };
+        let text = ordinary();
+        let bytes = if packed {
+            compressed(&text)
+        } else {
+            text.as_bytes().to_vec()
+        };
+        let original = f.write(name, &bytes);
+        let selected = source::resolve_path(&original).unwrap();
+        if packed {
+            f.write("selected.jsonl", text.as_bytes());
+        } else {
+            f.write("selected.jsonl.zst", &compressed(&text));
+        }
+        fs::remove_file(original).unwrap();
+        let error = source::open_selected_reader(&selected)
+            .err()
+            .expect("selected file must remain required");
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        // The sibling is still a valid source for a separate, fresh operation.
+        let mut fresh = String::new();
+        source::open_reader(&selected)
+            .unwrap()
+            .read_to_string(&mut fresh)
+            .unwrap();
+        assert_eq!(fresh, text);
+    }
+}
+
+#[test]
+fn selected_reader_reports_corrupt_compressed_source_even_with_valid_plain_sibling() {
+    let f = Fixture::new();
+    let packed = f.write("selected.jsonl.zst", b"not zstandard");
+    let selected = source::resolve_path(&packed).unwrap();
+    f.write("selected.jsonl", ordinary().as_bytes());
+    let decoded = (|| -> io::Result<()> {
+        source::open_selected_reader(&selected)?.read_to_end(&mut Vec::new())?;
+        Ok(())
+    })();
+    assert!(decoded.is_err());
+    assert!(source::open_selected_reader(&f.0).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn selected_reader_reports_sharing_violations_without_using_the_other_format() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for packed in [false, true] {
+        let f = Fixture::new();
+        let text = ordinary();
+        let name = if packed {
+            "selected.jsonl.zst"
+        } else {
+            "selected.jsonl"
+        };
+        let bytes = if packed {
+            compressed(&text)
+        } else {
+            text.as_bytes().to_vec()
+        };
+        let original = f.write(name, &bytes);
+        let selected = source::resolve_path(&original).unwrap();
+        if packed {
+            f.write("selected.jsonl", text.as_bytes());
+        } else {
+            f.write("selected.jsonl.zst", &compressed(&text));
+        }
+        let _lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&selected)
+            .unwrap();
+        assert!(source::open_selected_reader(&selected).is_err());
+    }
+}
+
+#[test]
 fn guardian_navigation_finds_compressed_parent_and_deduplicates_siblings() {
     let f = Fixture::new();
     let parent = f.write(
