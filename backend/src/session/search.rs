@@ -1,4 +1,4 @@
-//! Read-only, parser-grounded search over the complete Navigator snapshot.
+//! Read-only title-first search with parser-grounded YOU-message fallback.
 use super::{
     load_file,
     navigator::{NavigatorSnapshot, resolve_snapshot_item},
@@ -41,7 +41,8 @@ pub fn search_snapshot(
                 "A newer search was requested.",
             ));
         }
-        if needle.is_empty() {
+        // A snapshot title match needs no source I/O or parser fallback.
+        if needle.is_empty() || item.title.to_lowercase().contains(&needle) {
             result.items.push(item.clone());
         } else {
             // Validate the immutable entry again before opening a potentially replaced source.

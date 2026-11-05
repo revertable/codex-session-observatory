@@ -1,6 +1,6 @@
 # Performance History and Engineering Decisions
 
-This document preserves performance observations and engineering decisions made before the v2.0.0 release preparation. The latest product commit covered here is `5e086ec`. Each result describes the referenced revision and test conditions.
+Sections 1–10 preserve performance observations and engineering decisions made before the v2.0.0 release preparation, through product commit `5e086ec`. Later sections record subsequent measurements. Each result describes the referenced revision and test conditions.
 
 For current verification requirements, see [Test Matrix](test-matrix.md). For data flow and state behavior, see the [frontend README](../frontend/README.md).
 
@@ -188,3 +188,139 @@ Final verification: **65 unit**, **21 browser**, **156 backend**, and **10 Tauri
 Build outputs, project-local dependencies, and measurement artifacts are reproducible from the repository and toolchains. After a fresh checkout or cleanup, run `npm ci` in `frontend/`, then follow the [full verification procedure](test-matrix.md#full-verification). Removing local Rust `target` directories causes a full rebuild on the next run.
 
 Run current verification for each newly compiled build. The cleanup preserved source, regression tests, configuration, lockfiles, Git history, and personal session data outside version control. It used existing evidence to document and remove local artifacts. Globally installed toolchains and shared dependency caches were outside the cleanup scope.
+
+## 11. Session search: snapshot titles before YOU-message parsing
+
+**Measured:** November 5, 2026. **Baseline:** `994bb23`. **Candidate:** the
+working-tree title-first change in `backend/src/session/search.rs`.
+
+The search checks the immutable Navigator title with the existing trimmed,
+lowercase literal query. A matching title adds the session once and skips
+source resolution, inspection, decompression, and transcript parsing. A title
+miss follows the existing parser-grounded YOU-message path. Traversal stays in
+snapshot order; progress still counts every visited session. File actions
+continue to revalidate their source independently. A matching title can return
+a session whose file became unavailable after the snapshot; that skipped file
+does not contribute to the search's unreadable count.
+
+### Method
+
+The opt-in harness is
+[`backend/tests/session_search_performance.rs`](../backend/tests/session_search_performance.rs).
+It uses only generated synthetic sessions under ignored `backend/target/`.
+Measurements ran on Windows with an AMD Ryzen 7 7735HS and Rust 1.98.0 in release
+mode. Each workload has 160 sessions: 80 plain JSONL and 80 Zstandard-compressed
+JSONL, with alternating YOU and assistant messages. The two sizes contain:
+
+| Messages per session | Uncompressed JSONL bytes | Stored bytes |
+| --- | ---: | ---: |
+| 64 | 4,394,720 | 2,217,940 |
+| 512 | 35,396,320 | 17,720,411 |
+
+Every session has a matching YOU message near its end for the `needle` query.
+Titles are overridden in the in-memory snapshot to give 0%, 50%, or 100% title
+matches, preserving the same result set and order before and after. The 50%
+case skips 40 plain and 40 compressed files. The `absent` query matches neither
+titles nor messages. Titles contain English, Korean, and literal punctuation.
+
+Timing covers the public `search_snapshot` call, including snapshot/result
+cloning, source validation, parsing, and progress callbacks. Fixture creation,
+snapshot collection, and result assertions are outside the timed interval.
+Each condition has three warmups and 21 recorded searches, with exact result
+membership/order, scanned count, and unreadable count checked on every run.
+These are warm-cache measurements.
+
+The baseline executable was preserved before modifying the search predicate.
+After compilation and functional tests finished, the executables ran
+sequentially in **baseline → candidate → candidate → baseline** order. No
+project builds or functional tests ran during these four measurement blocks.
+An earlier exploratory baseline overlapped compilation/tests and is excluded
+from the tables. Other machine activity and filesystem-cache state were not
+controlled.
+
+### Results
+
+All values below are median milliseconds per 160-session search. Each arrow
+shows baseline → candidate; the second pair was executed in reverse order.
+
+| Messages/session | Title matches | Body query | First pair, ms | Reverse pair, ms |
+| --- | ---: | --- | ---: | ---: |
+| 64 | 0% | All sessions | 267.805 → 257.877 | 260.201 → 259.543 |
+| 64 | 50% | All sessions | 264.432 → 127.086 | 267.811 → 132.540 |
+| 64 | 100% | All sessions | 245.957 → 0.103 | 275.400 → 0.101 |
+| 64 | 0% | No sessions | 253.914 → 257.325 | 339.428 → 261.668 |
+| 512 | 0% | All sessions | 426.733 → 445.641 | 491.552 → 424.553 |
+| 512 | 50% | All sessions | 409.528 → 235.125 | 648.050 → 208.659 |
+| 512 | 100% | All sessions | 440.748 → 0.186 | 477.378 → 0.171 |
+| 512 | 0% | No sessions | 432.276 → 421.932 | 449.665 → 409.298 |
+
+At 50% title matches, elapsed time decreased by **50.5–51.9%** for 64 messages
+and **42.6–67.8%** for 512 messages across the two orders. At 100%, the decrease
+was about **99.96%**, with all JSONL work bypassed.
+
+### Additional cost when no titles match
+
+The complete-search 0%-title-match differences ranged from **−22.91% to
++4.43%** across sizes, body-match conditions, and run orders. For example, the
+512-message/all-body-match case changed by **+18.908 ms (+4.43%)** in the first
+pair and **−66.998 ms (−13.63%)** in the reverse pair. These observations do not
+resolve the small added title-check cost from run-to-run variation.
+
+A separate `title_miss_check_cost` microbenchmark isolates the added lowercase
+and substring checks over the same 160 nonmatching titles. It alternates
+checked/control loop order, uses `black_box` to retain the work, and subtracts
+the control loop time. Each of 21 samples repeats the 160-title sweep 10,000
+times. The additional cost per sweep was:
+
+| Median | Minimum | Maximum |
+| ---: | ---: | ---: |
+| 0.04054 ms | 0.03831 ms | 0.05410 ms |
+
+This measures title comparison alone. Its median is about **0.01–0.02%** of
+the first-pair baseline search times; that ratio describes the scale of the
+isolated work, rather than a measured full-search regression. The title scan
+cost grows with title count and length. Cold storage, real-log distributions,
+Navigator reload, IPC delivery, and native window timing remain unmeasured.
+
+### Reproduction and verification
+
+Run the unchanged harness against the baseline and candidate search
+implementations, preserving each release test executable before rebuilding.
+Set a distinct output label for each measurement block and run the executables
+in the order above. The Cargo invocation for a single block is:
+
+```powershell
+$env:OBSERVATORY_SEARCH_BENCH_LABEL = 'candidate-clean'
+cargo test --manifest-path backend/Cargo.toml --release --test session_search_performance compare_snapshot_search -- --ignored --exact --nocapture
+```
+
+Run the supporting title-only check separately:
+
+```text
+cargo test --manifest-path backend/Cargo.toml --release --test session_search_performance title_miss_check_cost -- --ignored --exact --nocapture
+```
+
+Raw per-search samples are written locally to
+`backend/target/search-performance/{label}.json`; this run used `baseline-clean`,
+`candidate-clean`, `candidate-reverse`, and `baseline-reverse`. The supporting
+samples are in `title-miss-check.json`. These generated artifacts are ignored
+by Git and can be regenerated with the harness.
+
+Verification for this change:
+
+- **Passed:** backend tests, 166 total (133 unit, 10 compressed-session, and 23
+  Navigator tests). The new cases cover title-only/body-only/both/no matches,
+  plain/compressed sources, Unicode lowercase expansion, literal punctuation,
+  trimming, cross-page order and uniqueness, hierarchy membership, progress,
+  cancellation, restoration, skipped source I/O, unreadable fallback, and
+  independent file-action revalidation.
+- **Passed:** frontend unit tests, 76 total, including existing stale-search,
+  Reload, paging, mode, progress/status, and empty-query behavior.
+- **Passed:** release performance-harness compilation and all four full-search
+  measurement blocks plus the title-only microbenchmark.
+- **Not run:** two existing opt-in private-local audits; this task uses synthetic
+  data. The two performance tests are opt-in in the ordinary backend suite and
+  were executed separately as described above.
+- **Not run:** native desktop smoke and application build. This backend predicate
+  change was verified through the Navigator service and frontend state tests;
+  native IPC/window interaction remains unverified.

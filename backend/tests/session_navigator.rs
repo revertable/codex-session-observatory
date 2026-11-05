@@ -256,6 +256,201 @@ fn search_uses_all_pages_only_parser_you_and_both_formats_then_restores_membersh
 }
 
 #[test]
+fn search_combines_titles_and_you_without_duplicates_or_reordering_across_pages() {
+    let f = Fixture::new();
+    let mut index = String::new();
+    for i in 0..45 {
+        let id = format!("mixed-{i:02}");
+        let title = if matches!(i % 5, 0 | 2) {
+            "Mixed NEEDLE 한글 [x]. İ"
+        } else {
+            "Ordinary title"
+        };
+        index.push_str(&lines(vec![json!({"id":id,"thread_name":title})]));
+        let text = log(&id, "user")
+            + &lines(vec![
+                json!({"type":"event_msg","payload":{"type":"agent_message","message":"Mixed NEEDLE 한글 [x]. İ"}}),
+                json!({"type":"event_msg","payload":{"type":"user_message","message":"# AGENTS.md instructions for fixture\n\n<INSTRUCTIONS>\nMixed NEEDLE 한글 [x]. İ\n</INSTRUCTIONS>"}}),
+                json!({"type":"event_msg","payload":{"type":"user_message","message":if matches!(i % 5, 1 | 2) { "Mixed NEEDLE 한글 [x]. İ" } else { "Other request" }}}),
+            ]);
+        let name = format!(
+            "sessions/2026/10/01/{i}.jsonl{}",
+            if i % 2 == 0 { ".zst" } else { "" }
+        );
+        let bytes = if i % 2 == 0 {
+            zstd::stream::encode_all(text.as_bytes(), 3).unwrap()
+        } else {
+            text.into_bytes()
+        };
+        f.write(&name, &bytes);
+    }
+    f.write("session_index.jsonl", index.as_bytes());
+    let source = collect_snapshot(&f.0).unwrap();
+    let expected = source
+        .items
+        .iter()
+        .filter(|item| {
+            item.thread_id.as_ref().unwrap()[6..]
+                .parse::<usize>()
+                .unwrap()
+                % 5
+                < 3
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let original = source.items.clone();
+    let service = NavigatorService::default();
+    service.install(service.begin_reload(), source).unwrap();
+    for query in ["needle", "  nEeDle 한글 [x].  ", "i\u{307}"] {
+        let mut progress = Vec::new();
+        let result = service
+            .search(service.begin_reload(), query, |value| progress.push(value))
+            .unwrap();
+        assert_eq!(
+            (result.page.total, result.scanned, result.unreadable),
+            (27, 45, 0)
+        );
+        assert_eq!(
+            progress
+                .iter()
+                .map(|value| value.scanned)
+                .collect::<Vec<_>>(),
+            [1, 16, 32, 45]
+        );
+        assert!(
+            progress
+                .iter()
+                .all(|value| value.total == 45 && value.unreadable == 0)
+        );
+        let next = service
+            .flat(flat_request(
+                &result.page.snapshot_id,
+                result.page.next_cursor.clone(),
+            ))
+            .unwrap();
+        assert_eq!(next.items.len(), 7);
+        assert!(!next.has_more);
+        let mut items = result.page.items;
+        items.extend(next.items);
+        assert_eq!(items, expected);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| &item.entry_key)
+                .collect::<HashSet<_>>()
+                .len(),
+            27
+        );
+        assert_eq!(
+            service
+                .hierarchy(HierarchicalSessionsRequestDto {
+                    snapshot_id: result.page.snapshot_id
+                })
+                .unwrap()
+                .total,
+            27
+        );
+    }
+    assert_eq!(
+        service
+            .search(service.begin_reload(), "absent", |_| {})
+            .unwrap()
+            .page
+            .total,
+        0
+    );
+    let restored = service
+        .search(service.begin_reload(), " \t ", |_| {})
+        .unwrap();
+    let next = service
+        .flat(flat_request(
+            &restored.page.snapshot_id,
+            restored.page.next_cursor.clone(),
+        ))
+        .unwrap();
+    let last = service
+        .flat(flat_request(
+            &restored.page.snapshot_id,
+            next.next_cursor.clone(),
+        ))
+        .unwrap();
+    let items = restored
+        .page
+        .items
+        .into_iter()
+        .chain(next.items)
+        .chain(last.items)
+        .collect::<Vec<_>>();
+    assert_eq!(items, original);
+}
+
+#[test]
+fn title_matches_skip_missing_and_replaced_sources_but_actions_still_revalidate() {
+    let f = Fixture::new();
+    let removed = f.session("sessions/a.jsonl", "a", "user");
+    f.session("sessions/b.jsonl.zst", "b", "user");
+    let unmatched = f.session("sessions/c.jsonl", "c", "user");
+    let mut source = collect_snapshot(&f.0).unwrap();
+    for item in &mut source.items {
+        item.title = if item.thread_id.as_deref() == Some("c") {
+            "Ordinary"
+        } else {
+            "Shortcut"
+        }
+        .into();
+    }
+    let service = NavigatorService::default();
+    service.install(service.begin_reload(), source).unwrap();
+    fs::remove_file(removed).unwrap();
+    fs::remove_file(unmatched).unwrap();
+    f.session("sessions/b.jsonl.zst", "replacement", "user");
+    let result = service
+        .search(service.begin_reload(), "shortcut", |_| {})
+        .unwrap();
+    assert_eq!(
+        (result.page.total, result.scanned, result.unreadable),
+        (2, 3, 1)
+    );
+    assert!(
+        result
+            .page
+            .diagnostics
+            .warnings
+            .contains(&"search_files_unreadable".into())
+    );
+    for item in result.page.items {
+        assert!(
+            service
+                .resolve_target(NavigatorTargetRequestDto {
+                    snapshot_id: result.page.snapshot_id.clone(),
+                    entry_key: item.entry_key,
+                })
+                .is_err()
+        );
+    }
+    let result = service.search(service.begin_reload(), "shortcut", |_| {
+        service.begin_reload();
+    });
+    assert_eq!(
+        result.unwrap_err().error.code,
+        "navigator_search_superseded"
+    );
+    // Clearing searches the immutable inventory without opening any source.
+    let cleared = service.search(service.begin_reload(), "", |_| {}).unwrap();
+    assert_eq!(
+        (cleared.page.total, cleared.scanned, cleared.unreadable),
+        (3, 3, 0)
+    );
+    assert!(
+        !cleared
+            .page
+            .diagnostics
+            .warnings
+            .contains(&"search_files_unreadable".into())
+    );
+}
+
+#[test]
 fn search_revalidates_sources_reports_partial_failures_and_rejects_superseded_work() {
     let f = Fixture::new();
     let removed = f.session("sessions/a.jsonl", "a", "user");
