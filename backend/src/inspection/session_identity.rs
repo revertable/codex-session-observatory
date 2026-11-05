@@ -45,6 +45,8 @@ impl SessionIdentity {
 pub struct SessionInspection {
     pub identity: Option<SessionIdentity>,
     pub classification: SessionClassification,
+    pub metadata_created_at_ms: Option<i64>,
+    pub envelope_created_at_ms: Option<i64>,
 }
 
 impl SessionInspection {
@@ -52,6 +54,8 @@ impl SessionInspection {
         Self {
             identity: None,
             classification: SessionClassification::Unclassified,
+            metadata_created_at_ms: None,
+            envelope_created_at_ms: None,
         }
     }
 }
@@ -78,10 +82,23 @@ pub fn inspect_str(input: &str) -> SessionInspection {
         return SessionInspection {
             identity: Some(identity),
             classification,
+            metadata_created_at_ms: value.get("payload").and_then(creation_timestamp),
+            envelope_created_at_ms: creation_timestamp(&value),
         };
     }
 
     SessionInspection::unclassified()
+}
+
+// Preserve the first nonempty timestamp alias, including invalid-date fallback
+// behavior. Creation dates come from the first session_meta record only.
+fn creation_timestamp(value: &Value) -> Option<i64> {
+    let text = ["timestamp", "time", "created_at", "createdAt"]
+        .into_iter()
+        .find_map(|field| value.get(field).and_then(non_empty_string))?;
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .ok()
+        .and_then(|value| i64::try_from(value.unix_timestamp_nanos() / 1_000_000).ok())
 }
 
 pub fn inspect_reader<R: Read>(reader: R) -> io::Result<SessionInspection> {
@@ -165,6 +182,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn creation_timestamps_share_the_first_identity_record_and_alias_rules() {
+        let expected = time::macros::datetime!(2026-11-01 00:00:00 UTC).unix_timestamp() * 1000;
+        for alias in ["timestamp", "time", "created_at", "createdAt"] {
+            let input = serde_json::json!({"type":"session_meta",alias:"2026-11-01T09:00:00+09:00",
+                "payload":{"id":"first",alias:" 2026-11-01T00:00:00Z "}})
+            .to_string()
+                + "\n{\"type\":\"session_meta\",\"timestamp\":\"2026-12-01T00:00:00Z\",\"payload\":{\"id\":\"second\"}}\n";
+            let found = inspect_reader(Cursor::new(input)).unwrap();
+            assert_eq!(found.identity.unwrap().thread_id.as_deref(), Some("first"));
+            assert_eq!(found.metadata_created_at_ms, Some(expected));
+            assert_eq!(found.envelope_created_at_ms, Some(expected));
+        }
+        let found = inspect_str(
+            r#"{"type":"session_meta","timestamp":"2026-11-01T00:00:00Z","payload":{"id":"first","timestamp":"invalid","time":"2026-11-01T00:00:00Z"}}"#,
+        );
+        assert_eq!(found.metadata_created_at_ms, None);
+        assert_eq!(found.envelope_created_at_ms, Some(expected));
+        let found = inspect_str(
+            r#"{"type":"session_meta","id":"legacy","timestamp":"2026-11-01T00:00:00Z"}"#,
+        );
+        assert_eq!(found.metadata_created_at_ms, None);
+        assert_eq!(found.envelope_created_at_ms, Some(expected));
+    }
+
+    #[test]
+    fn identity_and_creation_inspection_does_not_request_the_conversation_tail() {
+        struct HeaderOnly(Cursor<Vec<u8>>);
+        impl Read for HeaderOnly {
+            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+                if self.0.position() == self.0.get_ref().len() as u64 {
+                    return Err(io::Error::other("conversation tail must remain unread"));
+                }
+                self.0.read(output)
+            }
+        }
+        let header = b"invalid\n{\"type\":\"session_meta\",\"payload\":{\"id\":\"first\",\"created_at\":\"2026-11-01T00:00:00Z\"}}\n";
+        let found = inspect_reader(HeaderOnly(Cursor::new(header.to_vec()))).unwrap();
+        assert_eq!(found.identity.unwrap().thread_id.as_deref(), Some("first"));
+        assert!(found.metadata_created_at_ms.is_some());
+        assert_eq!(
+            inspect_reader(Cursor::new(b"legacy\n"))
+                .unwrap()
+                .metadata_created_at_ms,
+            None
+        );
+    }
+
+    #[test]
     fn extracts_guardian_review_session_identity() {
         let inspection = inspect_str(
             r#"{"timestamp":"2026-09-10T02:36:12Z","ordinal":0,"type":"session_meta","payload":{"id":"guardian-thread","session_id":"root-session","parent_thread_id":"parent-thread","originator":"codex_work_desktop","thread_source":"guardian_review","source":{"subagent":{"other":"guardian"}},"history_mode":"paginated","subagent_history_start_ordinal":110}}"#,
@@ -184,6 +249,10 @@ mod tests {
                     subagent_history_start_ordinal: Some(110),
                 }),
                 classification: SessionClassification::GuardianReview,
+                metadata_created_at_ms: None,
+                envelope_created_at_ms: Some(
+                    time::macros::datetime!(2026-09-10 02:36:12 UTC).unix_timestamp() * 1000
+                ),
             }
         );
     }

@@ -1,6 +1,5 @@
 use backend::{
     api::navigator::*,
-    parser::jsonl::{parse_str, scan_conversation_activity},
     session::{
         navigator::{NavigatorService, collect_snapshot},
         source,
@@ -11,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Cursor, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -721,20 +720,12 @@ fn creation_sort_ignores_updates_settings_and_new_conversations_and_breaks_ties(
     fs::write(&path, &text).unwrap();
     let settings = collect_snapshot(&f.0).unwrap();
     assert_eq!(order(&before), order(&settings));
-    assert_eq!(
-        before.items[2].last_conversation_at_ms,
-        settings.items[2].last_conversation_at_ms
-    );
     text += &lines(vec![
         json!({"type":"event_msg","timestamp":"2026-10-23T03:00:00Z","payload":{"type":"user_message","message":"New request"}}),
     ]);
     fs::write(&path, text).unwrap();
     let after = collect_snapshot(&f.0).unwrap();
     assert_eq!(order(&before), order(&after));
-    assert_eq!(
-        after.items[2].last_conversation_at_ms,
-        Some(timestamp("2026-10-23T03:00:00Z"))
-    );
     db.execute(
         "UPDATE threads SET updated_at_ms=123456789,recency_at_ms=123456789",
         [],
@@ -791,84 +782,87 @@ fn creation_fallbacks_and_storage_dates_are_separate() {
 }
 
 #[test]
-fn activity_reuses_human_context_and_question_rules_without_counting_other_events() {
-    let human = json!({"type":"response_item","timestamp":"2026-10-05T02:00:00+09:00","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Actual request"}]}});
-    let assistant = json!({"type":"response_item","timestamp":"2026-10-05T03:00:00+09:00","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Actual answer"}]}});
-    let text = lines(vec![
-        human,
-        assistant,
-        json!({"type":"event_msg","timestamp":"2026-10-20T00:00:00Z","payload":{"type":"user_message","message":"# AGENTS.md instructions for synthetic\n\n<INSTRUCTIONS>\nContext only\n</INSTRUCTIONS>"}}),
-        json!({"type":"event_msg","timestamp":"2026-10-21T00:00:00Z","payload":{"type":"thread_settings_applied"}}),
-        json!({"type":"response_item","timestamp":"2026-10-22T00:00:00Z","payload":{"type":"function_call_output","output":"Tool output"}}),
-        json!({"type":"event_msg","timestamp":"2026-10-23T00:00:00Z","payload":{"type":"task_complete"}}),
-    ]);
-    let activity = scan_conversation_activity(Cursor::new(text.as_bytes())).unwrap();
-    assert_eq!(
-        activity.last_conversation_at_ms,
-        Some(timestamp("2026-10-05T03:00:00+09:00"))
-    );
-    let parsed = parse_str(&text);
-    let expected = parsed
-        .entries
+fn creation_inspection_preserves_first_metadata_fallbacks_and_compressed_parity() {
+    let f = Fixture::new();
+    let db = f.database();
+    let cases = [
+        (
+            "alias",
+            json!({"id":"alias","time":" ","createdAt":"2026-09-01T09:00:00+09:00"}),
+            TimeSource::SessionMetadata,
+            "2026-09-01T00:00:00Z",
+        ),
+        (
+            "invalid",
+            json!({"id":"invalid","timestamp":"bad","time":"2026-01-01T00:00:00Z"}),
+            TimeSource::SessionEnvelope,
+            "2026-09-02T00:00:00Z",
+        ),
+        (
+            "database",
+            json!({"id":"database","timestamp":"2026-01-01T00:00:00Z"}),
+            TimeSource::DatabaseCreatedAtMs,
+            "2026-09-03T00:00:00Z",
+        ),
+    ];
+    db.execute(
+        "INSERT INTO threads(id,created_at_ms) VALUES('database',?1)",
+        [timestamp("2026-09-03T00:00:00Z")],
+    )
+    .unwrap();
+    drop(db);
+    for (id, payload, _, _) in &cases {
+        let text = lines(vec![
+            json!({"type":"event_msg","timestamp":"2027-01-01T00:00:00Z","payload":{"type":"user_message","message":"Before metadata"}}),
+            json!({"type":"session_meta","timestamp":"2026-09-02T00:00:00Z","payload":payload}),
+            json!({"type":"session_meta","timestamp":"2028-01-01T00:00:00Z","payload":{"id":"later","timestamp":"2028-01-01T00:00:00Z"}}),
+        ]);
+        f.write(&format!("sessions/2026/10/20/{id}.jsonl"), text.as_bytes());
+    }
+    f.write("sessions/2026/10/20/legacy.jsonl", b"{\"role\":\"user\",\"timestamp\":\"2029-01-01T00:00:00Z\",\"content\":\"Legacy request\"}\n");
+    let plain = collect_snapshot(&f.0).unwrap();
+    for (id, _, source, date) in &cases {
+        let item = plain
+            .items
+            .iter()
+            .find(|item| item.thread_id.as_deref() == Some(id))
+            .unwrap();
+        assert_eq!(item.created_at_source, *source);
+        assert_eq!(item.created_at_ms, Some(timestamp(date)));
+    }
+    let legacy = plain
+        .items
         .iter()
-        .zip(parsed.entry_timestamps.iter())
-        .filter(|(entry, _)| {
-            matches!(
-                entry.kind,
-                backend::domain::RenderedEntryKind::You | backend::domain::RenderedEntryKind::Codex
-            )
-        })
-        .filter_map(|(_, time)| time.as_deref())
-        .map(timestamp)
-        .max();
-    assert_eq!(activity.last_conversation_at_ms, expected);
-    let question = lines(vec![
-        json!({"type":"event_msg","timestamp":"2026-10-06T01:00:00Z","payload":{"type":"item_completed","item":{"id":"q","questions":[{"title":"Choose","options":["A","B"]}]}}}),
-    ]);
+        .find(|item| item.thread_id.is_none())
+        .unwrap();
+    assert_eq!(legacy.created_at_source, TimeSource::StorageDate);
     assert_eq!(
-        scan_conversation_activity(Cursor::new(question))
-            .unwrap()
-            .last_conversation_at_ms,
-        Some(timestamp("2026-10-06T01:00:00Z"))
+        legacy.created_at_ms,
+        Some(timestamp("2026-10-20T00:00:00Z"))
     );
-    let legacy = lines(vec![
-        json!({"role":"model","timestamp":"2026-10-07T01:00:00Z","content":"Legacy answer"}),
-    ]);
-    assert_eq!(
-        scan_conversation_activity(Cursor::new(legacy))
-            .unwrap()
-            .last_conversation_at_ms,
-        Some(timestamp("2026-10-07T01:00:00Z"))
-    );
-}
-
-#[test]
-fn stable_message_replay_uses_transcript_replacement_rules_instead_of_restore_time() {
-    let text = lines(vec![
-        json!({"type":"event_msg","timestamp":"2026-10-01T00:00:00Z","payload":{"id":"same-message","type":"user_message","message":"Stable request"}}),
-        json!({"type":"response_item","timestamp":"2026-10-02T00:00:00Z","payload":{"id":"same-message","type":"message","role":"user","content":"Stable request"}}),
-        json!({"type":"response_item","timestamp":"2026-10-23T00:00:00Z","payload":{"id":"same-message","type":"message","role":"user","content":"Stable request"}}),
-    ]);
-    let activity = scan_conversation_activity(Cursor::new(&text)).unwrap();
-    assert_eq!(
-        activity.last_conversation_at_ms,
-        Some(timestamp("2026-10-02T00:00:00Z"))
-    );
-    let parsed = parse_str(&text);
-    let expected = parsed
-        .entries
-        .iter()
-        .zip(&parsed.entry_timestamps)
-        .filter(|(entry, _)| {
-            matches!(
-                entry.kind,
-                backend::domain::RenderedEntryKind::You | backend::domain::RenderedEntryKind::Codex
-            )
-        })
-        .filter_map(|(_, time)| time.as_deref())
-        .map(timestamp)
-        .max();
-    assert_eq!(activity.last_conversation_at_ms, expected);
+    for item in &plain.items {
+        let path = Path::new(&item.path);
+        let bytes = fs::read(path).unwrap();
+        f.write(
+            &format!(
+                "sessions/2026/10/20/{}.zst",
+                path.file_name().unwrap().to_str().unwrap()
+            ),
+            &zstd::stream::encode_all(bytes.as_slice(), 3).unwrap(),
+        );
+        fs::remove_file(path).unwrap();
+    }
+    let mut compressed = collect_snapshot(&f.0).unwrap();
+    for item in &mut compressed.items {
+        if item.title_source == TitleSource::FileName {
+            assert_eq!(item.title, "legacy.jsonl.zst");
+            item.title = "legacy.jsonl".into();
+        }
+        item.path = source::plain_path(Path::new(&item.path))
+            .to_string_lossy()
+            .into_owned();
+    }
+    assert_eq!(compressed.items, plain.items);
 }
 
 #[test]
@@ -1134,55 +1128,6 @@ fn guardian_source_classification_is_preserved_without_thread_source() {
     let snapshot = collect_snapshot(&f.0).unwrap();
     assert!(snapshot.items.is_empty());
     assert_eq!(snapshot.diagnostics.guardian_sessions, 1);
-}
-
-#[test]
-fn activity_excludes_delegation_transport_and_counts_only_real_handoff_request() {
-    let text = lines(vec![
-        json!({"type":"response_item","timestamp":"2026-10-23T10:00:00Z","payload":{"type":"message","role":"user","content":"<in-app-browser-context source=\"ambient-ui-state\">\nAutomatic context\n</in-app-browser-context>\n\n## My request:\nActual handoff request"}}),
-    ]);
-    // The scanner shares even conservative fallback decisions with the parser.
-    let parsed = parse_str(&text);
-    let activity = scan_conversation_activity(Cursor::new(&text)).unwrap();
-    let expected = parsed
-        .entries
-        .iter()
-        .zip(&parsed.entry_timestamps)
-        .filter(|(entry, _)| {
-            matches!(
-                entry.kind,
-                backend::domain::RenderedEntryKind::You | backend::domain::RenderedEntryKind::Codex
-            )
-        })
-        .filter_map(|(_, time)| time.as_deref())
-        .map(timestamp)
-        .max();
-    assert_eq!(activity.last_conversation_at_ms, expected);
-    assert_eq!(
-        activity.last_conversation_at_ms,
-        Some(timestamp("2026-10-23T10:00:00Z"))
-    );
-    let delegated = "## Referenced ChatGPT conversation:\nTransport guidance.\n{\"conversationId\":\"synthetic-conversation\",\"title\":\"Synthetic title\"}\n## My request:\nContinuing from [Synthetic title](chatgpt-conversation://synthetic-conversation): delegated task.";
-    let text = lines(vec![
-        json!({"type":"response_item","timestamp":"2026-10-24T10:00:00Z","payload":{"type":"message","role":"user","content":delegated}}),
-    ]);
-    assert_eq!(
-        scan_conversation_activity(Cursor::new(text))
-            .unwrap()
-            .last_conversation_at_ms,
-        None
-    );
-    let empty = log("sample", "user")
-        .lines()
-        .take(1)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_eq!(
-        scan_conversation_activity(Cursor::new(empty))
-            .unwrap()
-            .last_conversation_at_ms,
-        None
-    );
 }
 
 /// Local observation is opt-in and never fixes the session count to a historical

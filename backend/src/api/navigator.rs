@@ -18,7 +18,6 @@ pub enum TimeSource {
     SessionMetadata,
     SessionEnvelope,
     StorageDate,
-    ConversationMessage,
     Unavailable,
 }
 
@@ -31,8 +30,6 @@ pub struct SessionSummaryDto {
     pub title_source: TitleSource,
     pub created_at_ms: Option<i64>,
     pub created_at_source: TimeSource,
-    pub last_conversation_at_ms: Option<i64>,
-    pub last_conversation_at_source: TimeSource,
     pub storage_date: Option<String>,
     pub classification: super::SessionClassificationDto,
     pub thread_source: Option<String>,

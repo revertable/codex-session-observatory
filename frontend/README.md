@@ -14,9 +14,9 @@ Transcript search runs on the rendered message bodies that pass the active filte
 
 ## Session Navigator and loading
 
-`lib/session-navigator/` implements Flat and Hierarchical views of one backend snapshot. The backend discovers ordinary and ChatGPT Handoff sessions under `CODEX_HOME/sessions`, defaulting to the user's `.codex/sessions`. It excludes archives, Guardian reviews, and linked sources. Title metadata and actual conversation activity are collected by the backend; missing-title sources become Untitled Session without invented prompt titles.
+`lib/session-navigator/` implements Flat and Hierarchical views of one backend snapshot. The backend discovers ordinary and ChatGPT Handoff sessions under `CODEX_HOME/sessions`, defaulting to the user's `.codex/sessions`. It excludes archives, Guardian reviews, and linked sources. Sessions show titles and creation dates; sessions without a title appear as Untitled Session.
 
-Flat uses snapshot-bound cursors and pages of 20 in original creation-time order. Hierarchical follows date folders and includes unfiled items. Reload replaces the snapshot and invalidates old cursors and action targets. The frontend coordinates generations, duplicate-request protection, loading/error feedback, and retry. Activity affects title weight only.
+Flat uses snapshot-bound cursors and pages of 20 in original creation-time order. Hierarchical follows date folders and includes unfiled items. Reload replaces the snapshot and invalidates old cursors and action targets. The frontend coordinates generations, duplicate-request protection, loading/error feedback, and retry.
 
 The Flat/Hierarchical choice is saved in WebView local storage under `observatory.navigator-mode.v1` and restored on startup. Missing or invalid values default to Flat. Storage failures appear in Status while view switching remains available. Restoring Hierarchical loads its tree from the new Navigator snapshot.
 

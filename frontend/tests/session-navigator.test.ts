@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createNavigator, matchesSelection, navigatorModePreferenceKey, sessionPathKey, titleWeight } from '../src/lib/session-navigator/state.ts'
+import { createNavigator, matchesSelection, navigatorModePreferenceKey, sessionPathKey } from '../src/lib/session-navigator/state.ts'
 import { createStatusController } from '../src/lib/control-room/status-line.ts'
 import { sessionTitlePresentation } from '../src/lib/session-navigator/title-presentation.ts'
 import type { NavigatorApi, SessionPage, SessionHierarchy, SessionSummary } from '../src/lib/session-navigator/contract.ts'
@@ -50,7 +50,7 @@ test('shared draft survives scope changes; only submit updates applied queries a
 
 const item = (id: number): SessionSummary => ({ entry_key: String(id), thread_id: String(id), path: `/${id}.jsonl`,
   title: `Session ${id}`, title_source: 'thread_id', created_at_ms: 100 - id, created_at_source: 'session_metadata',
-  last_conversation_at_ms: null, last_conversation_at_source: 'unavailable', storage_date: '2026-10-23',
+  storage_date: '2026-10-23',
   classification: 'interactive', thread_source: 'user' })
 const page = (ids = [0], snapshot = 'a', cursor: string | null = null): SessionPage => ({ snapshot_id: snapshot,
   sessions_root: '/sessions', items: ids.map(item), total: 40, next_cursor: cursor, has_more: cursor !== null,
@@ -161,14 +161,6 @@ test('unavailable preference storage keeps loading and switching with separate w
   assert.equal(s.state.mode, 'Flat')
   assert.equal(feedback.current().severity, 'info')
   s.navigator.dispose()
-})
-
-test('conversation emphasis uses elapsed 7/30-day boundaries and never creation dates', () => {
-  const now = Date.UTC(2026, 9, 23); const day = 86400000
-  for (const [age, expected] of [[0, 600], [7 * day, 600], [7 * day + 1, 500], [30 * day, 500], [30 * day + 1, 400]]) {
-    assert.equal(titleWeight(now - age!, now), expected)
-  }
-  assert.equal(titleWeight(null, now), 400); assert.equal(titleWeight(NaN, now), 400)
 })
 
 test('only explicit ID/file fallbacks use Untitled Session and dynamic title information', () => {

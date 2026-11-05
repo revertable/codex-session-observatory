@@ -6,8 +6,6 @@ export interface SessionSummary {
   title_source: string
   created_at_ms: number | null
   created_at_source: string
-  last_conversation_at_ms: number | null
-  last_conversation_at_source: string
   storage_date: string | null
   classification: string
   thread_source: string | null

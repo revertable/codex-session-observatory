@@ -39,7 +39,6 @@
     }
   })
   let viewport: HTMLDivElement | undefined = $state()
-  let now = $state(Date.now())
   const nextMode = $derived($navigator.mode === 'Flat' ? 'Hierarchical' : 'Flat')
   const snapshotId = $derived($navigator.page?.snapshot_id)
   let context = $state<{ item: SessionSummary; target: NavigatorTarget; x: number; y: number; anchor: HTMLButtonElement } | null>(null)
@@ -96,13 +95,12 @@
   })
   onMount(() => {
     void navigator.reload()
-    const timer = setInterval(() => { now = Date.now() }, 60000)
-    return () => { clearInterval(timer); navigator.dispose() }
+    return () => navigator.dispose()
   })
 </script>
 
 {#snippet row(item: SessionSummary)}
-  <SessionEntry {item} active={matchesSelection(item, selectedPath, selectedThreadId)} selecting={blocked} {now} {onSelect}
+  <SessionEntry {item} active={matchesSelection(item, selectedPath, selectedThreadId)} selecting={blocked} {onSelect}
     onContext={(item, x, y, anchor) => { contextMode = $navigator.mode; openMenu(item, x, y, anchor) }} />
 {/snippet}
 

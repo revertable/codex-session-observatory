@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { SessionSummary } from './contract'
-  import { titleWeight } from './state'
   import { sessionTitlePresentation } from './title-presentation'
 
-  let { item, active, selecting, now, onSelect, onContext }: {
+  let { item, active, selecting, onSelect, onContext }: {
     item: SessionSummary
     active: boolean
     selecting: boolean
-    now: number
     onSelect: (item: SessionSummary) => Promise<void>
     onContext: (item: SessionSummary, x: number, y: number, anchor: HTMLButtonElement) => void
   } = $props()
@@ -67,7 +65,7 @@
           onContext(item, box.left, box.bottom, event.currentTarget)
         }
       }}>
-      <span class="session-title" style:font-weight={titleWeight(item.last_conversation_at_ms, now)}>{presentation.title}</span>
+      <span class="session-title">{presentation.title}</span>
     </button>
     {#if presentation.info}
       <span class="session-title-info" role="group"

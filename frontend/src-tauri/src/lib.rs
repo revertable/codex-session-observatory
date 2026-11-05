@@ -450,8 +450,6 @@ mod tests {
                         title_source: TitleSource::DatabaseName,
                         created_at_ms: Some(1_792_454_400_000),
                         created_at_source: TimeSource::DatabaseCreatedAtMs,
-                        last_conversation_at_ms: None,
-                        last_conversation_at_source: TimeSource::Unavailable,
                         storage_date: Some("2026-10-20".into()),
                         classification: api::SessionClassificationDto::Unclassified,
                         thread_source: Some("user".into()),
@@ -469,7 +467,7 @@ mod tests {
             json["items"][0]["created_at_source"],
             "database_created_at_ms"
         );
-        assert!(json["items"][0]["last_conversation_at_ms"].is_null());
+        assert!(json["items"][0].get("last_conversation_at_ms").is_none());
         assert!(json["items"][0].get("content").is_none());
         assert_eq!(json["has_more"], false);
         assert!(json["next_cursor"].is_null());

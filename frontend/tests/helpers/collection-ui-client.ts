@@ -43,7 +43,7 @@ const response: ParseResponseDto = {
   },
 }
 let selectedPath = 'session.jsonl'
-const navigatorPage = () => ({ snapshot_id: 'test', sessions_root: '.', total: 2, items: [selectedPath, 'other-' + selectedPath].map((path, i) => ({entry_key: String(i), thread_id: String(i), path, title: i ? 'Other fixture' : 'Session fixture', title_source: 'database_name', created_at_ms: 1, created_at_source: 'session_meta', last_conversation_at_ms: null, last_conversation_at_source: 'unavailable', storage_date: null, classification: 'interactive', thread_source: 'user'})), next_cursor: null, has_more: false, diagnostics: { discovered_files: 2, guardian_sessions: 0, duplicate_files: 0, unreadable_files: 0, warnings: [] } })
+const navigatorPage = () => ({ snapshot_id: 'test', sessions_root: '.', total: 2, items: [selectedPath, 'other-' + selectedPath].map((path, i) => ({entry_key: String(i), thread_id: String(i), path, title: i ? 'Other fixture' : 'Session fixture', title_source: 'database_name', created_at_ms: 1, created_at_source: 'session_meta', storage_date: null, classification: 'interactive', thread_source: 'user'})), next_cursor: null, has_more: false, diagnostics: { discovered_files: 2, guardian_sessions: 0, duplicate_files: 0, unreadable_files: 0, warnings: [] } })
 ;(window as any).__TAURI_INTERNALS__ = { invoke: async (command: string) => {
   if (command === 'list_system_fonts') return []
   if (command === 'reload_session_navigator') return navigatorPage()

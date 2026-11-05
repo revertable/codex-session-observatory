@@ -6,7 +6,6 @@ use super::source;
 use crate::{
     api::{ApiResult, ErrorResponseDto, SessionClassificationDto, navigator::*},
     inspection::{SessionClassification, inspect_reader},
-    parser::jsonl::scan_conversation_activity,
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -250,7 +249,6 @@ fn summarize(
     }
     let identity = inspection.identity;
     let id = identity.as_ref().and_then(|value| value.thread_id.clone());
-    let activity = scan_conversation_activity(source::open_reader(path)?)?;
     let metadata = id.as_ref().and_then(|id| db.get(id));
     let indexed = id.as_ref().and_then(|id| index.get(id));
     let (title, title_source) = if let Some(name) = metadata.and_then(|value| value.name.as_ref()) {
@@ -278,9 +276,9 @@ fn summarize(
         });
     let (created_at_ms, created_at_source) = if let Some(timestamp) = db_created {
         (Some(timestamp), TimeSource::DatabaseCreatedAtMs)
-    } else if let Some(timestamp) = activity.metadata_created_at_ms {
+    } else if let Some(timestamp) = inspection.metadata_created_at_ms {
         (Some(timestamp), TimeSource::SessionMetadata)
-    } else if let Some(timestamp) = activity.envelope_created_at_ms {
+    } else if let Some(timestamp) = inspection.envelope_created_at_ms {
         (Some(timestamp), TimeSource::SessionEnvelope)
     } else if let Some(date) = date {
         (
@@ -302,12 +300,6 @@ fn summarize(
         title_source,
         created_at_ms,
         created_at_source,
-        last_conversation_at_ms: activity.last_conversation_at_ms,
-        last_conversation_at_source: if activity.last_conversation_at_ms.is_some() {
-            TimeSource::ConversationMessage
-        } else {
-            TimeSource::Unavailable
-        },
         storage_date: date.map(|date| date.to_string()),
         classification: SessionClassificationDto::Unclassified,
         thread_source: identity.and_then(|value| value.thread_source),

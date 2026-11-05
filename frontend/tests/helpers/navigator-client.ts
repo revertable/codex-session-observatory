@@ -19,8 +19,7 @@ const items: SessionSummary[] = Array.from({ length: 43 }, (_, index) => ({
   entry_key: String(index), thread_id: String(index), path: `/sessions/${index}.jsonl${index === 1 ? '.zst' : ''}`,
   title: `Session ${String(index).padStart(2, '0')}${index === 0 ? ' — a long title that must remain available in full even when truncated' : ''}`,
   title_source: 'database_name', created_at_ms: now - index * 86400000, created_at_source: 'database_created_at_ms',
-  last_conversation_at_ms: index === 0 ? now - 100 * 86400000 : index === 1 ? now - 10 * 86400000 : index === 2 ? now : null,
-  last_conversation_at_source: 'conversation_message', storage_date: index === 42 ? null : '2026-10-23',
+  storage_date: index === 42 ? null : '2026-10-23',
   classification: index === 1 ? 'chatgpt_handoff' : 'interactive', thread_source: index === 1 ? 'chatgpt_handoff' : 'user',
 }))
 Object.assign(items[3], { title: '01a16795', title_source: 'thread_id', thread_id: '01a16795-5f9e-77a0-8cd4-f55361e09cb0' })
@@ -600,8 +599,9 @@ async function verifyDuplicateSelection() {
     assert(entries().every((entry, i) => entry.getAttribute('data-entry-key') === String(i)), 'creation order preserved')
     assert(row(0)?.title === items[0].title, 'full long title available')
     await verifyUntitled()
-    for (const [index, weight] of [[0, '400'], [1, '500'], [2, '600'], [3, '400']] as const) {
-      assert(getComputedStyle(row(index)!.querySelector('.session-title')!).fontWeight === weight, 'conversation weight ' + index)
+    for (const index of [0, 1, 2, 3]) {
+      const title = row(index)!.querySelector<HTMLElement>('.session-title')!
+      assert(title.style.fontWeight === '' && getComputedStyle(title).fontWeight === '400', 'uniform title weight ' + index)
     }
     holdPage = true
     await scrollBottom(); await scrollBottom()

@@ -15,12 +15,6 @@ export interface NavigatorState {
   failedAction: 'reload' | 'flat' | 'hierarchy' | null
 }
 
-export function titleWeight(timestamp: number | null, now: number): 400 | 500 | 600 {
-  if (timestamp === null || !Number.isFinite(timestamp)) return 400
-  const age = Math.max(0, now - timestamp)
-  return age <= 7 * 86400000 ? 600 : age <= 30 * 86400000 ? 500 : 400
-}
-
 // A restored/plain file and its compressed sibling represent the same selection.
 export function sessionPathKey(path: string): string {
   return path.replace(/^\\\\\?\\/, '').replaceAll('\\', '/').replace(/\.jsonl\.zst$/, '.jsonl')

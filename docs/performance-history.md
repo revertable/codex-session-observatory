@@ -324,3 +324,154 @@ Verification for this change:
 - **Not run:** native desktop smoke and application build. This backend predicate
   change was verified through the Navigator service and frontend state tests;
   native IPC/window interaction remains unverified.
+
+## 12. Session Navigator: initial snapshot loading
+
+**Measured:** November 5, 2026. **Baseline:** `f98b246`. **Candidate:** the
+working-tree removal of activity emphasis and consolidation of metadata inspection.
+
+### Observed work and adopted change
+
+Previously, each ordinary session was opened for identity inspection, then
+opened again for `scan_conversation_activity`. The second pass decoded the
+complete JSONL stream, extracted conversation candidates, classified transport
+content, and tracked replay timestamps. It also extracted creation timestamps
+from the first `session_meta`. Latest activity supplied only title emphasis;
+sorting already used original creation time. The frontend updated emphasis
+with a one-minute timer.
+
+Identity inspection now extracts payload and envelope creation timestamps from
+the same first metadata record and stops there. The Navigator uses the existing
+priority: valid database creation time, metadata payload time, envelope time,
+storage-folder date, then unavailable. Timestamp aliases, timezone conversion,
+first-record selection, and invalid-date fallback are covered by regression
+tests. With no metadata record, inspection still reads to EOF.
+
+The activity scanner, its replay map, activity DTO fields, emphasis function,
+and timer were removed. Titles have uniform weight. Directory discovery,
+canonicalization/link checks, archive/Guardian exclusion, physical-path and
+thread-ID deduplication, preferred source selection, creation sorting, paging,
+hierarchy, selection, search, and file-action validation retain their existing
+paths. In particular, duplicate identities still need inspection before they
+can be resolved; their existing deterministic ranking remains unchanged.
+
+The list reads enough of a source to inspect metadata, including reader and
+decompression buffering. Complete conversation decoding and validation happen
+when that source is opened for transcript loading or searched by body. Damage
+only detectable in an unread compressed tail can therefore be reported at that
+later operation. Navigator loading does not perform a separate whole-file
+integrity check.
+
+### Measurement method
+
+The opt-in harness is
+[`backend/tests/navigator_loading_performance.rs`](../backend/tests/navigator_loading_performance.rs).
+It creates synthetic sessions inside ignored `backend/target/`, alternating
+plain JSONL and Zstandard files. Each file starts with metadata and contains
+alternating user/assistant messages with repetitive English/Korean text.
+Database-present cases include names and creation times; database-absent cases
+exercise metadata fallback. Missing optional index diagnostics remain part of
+each snapshot.
+
+Timing covers `collect_snapshot`: directory traversal, optional metadata reads,
+source resolution, inspection, deduplication, ordering, and diagnostics. Fixture
+creation, database writes, assertions, snapshot cloning, and first-page
+installation are outside the interval. This measures initial inventory work;
+WebView startup, IPC delivery, and first paint are separate boundaries.
+
+Each condition uses three warmups and 21 measured snapshots per executable per
+block. Membership, creation order, the first page, and unreadable counts are
+asserted on every iteration. Result projections preserve all item fields except
+process-specific paths and the intentionally removed activity fields; those
+projections and diagnostics are compared across versions. Raw timings and
+projections are retained locally under `backend/target/navigator-performance/`.
+
+The same release harness was compiled against both implementations and each
+executable was preserved before the next rebuild. Measurement blocks run in
+baseline → candidate → candidate → baseline order after builds and functional
+tests finish. These are warm-cache synthetic measurements on Windows, AMD
+Ryzen 7 7735HS, Rust 1.98.0. Other machine activity is uncontrolled. Cold-cache
+storage, real-log distributions, sessions with late/missing metadata at scale,
+and native startup-to-first-paint timing require separate measurements.
+
+### Results
+
+Input sizes include JSONL metadata and message records. Stored bytes include
+both plain and compressed files, excluding the optional SQLite database.
+
+| Sessions | Messages/session | Logical bytes | Stored bytes |
+| ---: | ---: | ---: | ---: |
+| 160 | 64 | 5,261,920 | 2,648,864 |
+| 160 | 512 | 41,926,240 | 20,981,984 |
+| 640 | 64 | 21,047,680 | 10,595,581 |
+
+Median milliseconds per complete snapshot follow. Each arrow shows baseline
+→ candidate; the reverse pair was executed candidate first. Each cell is based
+on 21 observations, giving 42 measured snapshots per version and condition.
+
+| Sessions × messages | Creation source | First pair, ms | Reverse pair, ms | Time reduction |
+| --- | --- | ---: | ---: | ---: |
+| 160 × 64 | Metadata | 197.009 → 137.662 | 196.184 → 144.547 | 26.3–30.1% |
+| 160 × 512 | Metadata | 305.962 → 143.872 | 306.841 → 142.349 | 53.0–53.6% |
+| 160 × 512 | Database | 307.936 → 164.666 | 311.638 → 162.375 | 46.5–47.9% |
+| 640 × 64 | Database | 764.645 → 553.728 | 776.666 → 556.596 | 27.6–28.3% |
+
+Both orders improved in all four conditions. Increasing body size from 64 to
+512 messages raised the metadata-fallback baseline from about 197 to 306 ms;
+the candidate remained around 138–145 ms. This agrees with the observed removal
+of conversation-body processing. At 640 sessions, the remaining filesystem and
+inventory work still takes about 554–557 ms in these conditions.
+
+All four result projections and diagnostics matched across all four blocks.
+The comparison includes full ordered membership, IDs, titles and title sources,
+creation times and sources, storage dates, classification, and thread source.
+Only the retired activity fields and process-specific absolute paths are
+excluded. This comparison uses controlled valid files; unread compressed-tail
+integrity has the later-validation boundary described above.
+
+### Reproduction and verification
+
+Run the unchanged harness against baseline `f98b246` and the candidate,
+preserving the release test executables before rebuilding. Execute the four
+blocks sequentially in the order above, with no project tests/builds running
+concurrently. A single block can be invoked with:
+
+```powershell
+$env:OBSERVATORY_LOADING_BENCH_LABEL = 'candidate-first'
+cargo test --manifest-path backend/Cargo.toml --release --test navigator_loading_performance initial_loading -- --ignored --exact --nocapture
+```
+
+This run's raw outputs are `baseline-first.json`, `candidate-first.json`,
+`candidate-reverse.json`, and `baseline-reverse.json` under
+`backend/target/navigator-performance/`. They include all timing samples and
+normalized result projections. Generated fixtures and WebView smoke-test
+profiles stay in this ignored directory.
+
+Verification for this change:
+
+- **Passed:** full `verify.ps1`, including 75 frontend unit tests, 25 real-browser
+  tests, 166 backend tests (135 unit, 10 compressed-session, 21 Navigator), and
+  10 Tauri bridge tests.
+- **Passed:** Svelte/TypeScript checks with zero errors and warnings, production
+  frontend build, and Tauri release compilation without bundling.
+- **Passed:** release benchmark compilation, all four measurement blocks, and
+  cross-version projection/diagnostic equality in every condition.
+- **Passed:** actual release EXE smoke test with 25 generated plain JSONL
+  sessions and an isolated WebView profile inside the repository. Initial Flat
+  loading, descending creation order, selection/transcript loading, Hierarchical
+  transition and selection, Reload retention, return to Flat, additional-page
+  loading, and selecting the final session were observed. The test app was
+  closed afterward; the existing portable app was left running.
+- **Passed:** formatting and `git diff --check`.
+- **Not run:** two existing opt-in private-log audits, cold-cache benchmarks,
+  and native startup/paint latency measurements. The loading benchmark was run
+  explicitly; the two older search benchmarks were not rerun because search
+  matching was unchanged and its regression tests passed.
+
+The first integrated attempt could not open the browser diagnostic port in the
+sandbox. Running with permission to launch the local browser resolved it. A new
+compressed-parity assertion initially overlooked the existing `.zst` filename
+fallback title; the assertion was corrected to verify that behavior explicitly.
+The complete automated suite then passed. Compiler hard-link-cache fallback
+warnings and a Windows linker informational warning did not prevent successful
+tests or release compilation.
