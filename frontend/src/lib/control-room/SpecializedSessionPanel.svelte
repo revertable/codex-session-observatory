@@ -8,11 +8,7 @@
     onOpenParent: () => void | Promise<void>
   }
 
-  let {
-    session,
-    isLocatingParent,
-    onOpenParent,
-  }: Props = $props()
+  let { session, isLocatingParent, onOpenParent }: Props = $props()
   const presentation = $derived(presentationForSession(session))
   const canOpenParent = $derived(
     session.capabilities.can_open_parent_session &&
@@ -51,6 +47,5 @@
     <p class="specialized-session-note">
       The parent is located by thread ID. Inherited child history is not reconstructed.
     </p>
-
   </div>
 </section>

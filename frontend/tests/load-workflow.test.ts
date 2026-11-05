@@ -81,13 +81,23 @@ test('canonical question stays Codex while tool call and user message keep their
   response.parsed_chat_log.transcript_blocks[0].content = 'a'
   response.parsed_chat_log.entries[2].content = 'Function call: request_user_input_async'
   const loaded = applyParseResponse(createInitialLoadWorkflowState(), response)
-  assert.deepEqual(loaded.observations.transcript_blocks.map((entry) => [entry.entry_type, entry.content]), [
-    ['you', 'a'], ['codex', question],
-  ])
+  assert.deepEqual(
+    loaded.observations.transcript_blocks.map((entry) => [entry.entry_type, entry.content]),
+    [
+      ['you', 'a'],
+      ['codex', question],
+    ],
+  )
   const tools = updateFilter(loaded, 'show_tool_call', true)
-  assert.deepEqual(tools.observations.transcript_blocks.map((entry) => entry.entry_type), ['you', 'codex', 'tool_call'])
+  assert.deepEqual(
+    tools.observations.transcript_blocks.map((entry) => entry.entry_type),
+    ['you', 'codex', 'tool_call'],
+  )
   const hidden = updateFilter(loaded, 'show_codex', false)
-  assert.deepEqual(hidden.observations.transcript_blocks.map((entry) => [entry.entry_type, entry.content]), [['you', 'a']])
+  assert.deepEqual(
+    hidden.observations.transcript_blocks.map((entry) => [entry.entry_type, entry.content]),
+    [['you', 'a']],
+  )
 })
 
 test('initial load preserves all observations before applying display filters', async () => {
@@ -146,7 +156,6 @@ test('initial load preserves all observations before applying display filters', 
   )
   assert.deepEqual(toolCallsVisible.all_observations, loaded.all_observations)
 })
-
 
 test('refresh pending and failure retain the successful result; initial load remains empty', () => {
   const initial = selectPath(createInitialLoadWorkflowState(), 'session.jsonl')

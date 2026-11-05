@@ -2,7 +2,11 @@
   import { openExternalLink } from './external-links.ts'
   import MessageContent from './MessageContent.svelte'
   import CollectionToggle from '../collection/CollectionToggle.svelte'
-  import type { ObservedEventCountDto, ReferencedConversationDto, TranscriptBlockDto } from '../parse-contract'
+  import type {
+    ObservedEventCountDto,
+    ReferencedConversationDto,
+    TranscriptBlockDto,
+  } from '../parse-contract'
   import type { PublicReleaseStatus } from '../update-check'
   import { formatEntryTimestamp } from './entry-timestamp.ts'
   import { renderLabelForKind } from './render-labels'
@@ -51,18 +55,26 @@
   }
 </script>
 
-<div class="transcript-presentation markdown-transcript" data-empty={!isLoaded} aria-label="Markdown transcript">
+<div
+  class="transcript-presentation markdown-transcript"
+  data-empty={!isLoaded}
+  aria-label="Markdown transcript"
+>
   <header class="markdown-document-header">
     <p class="markdown-kicker">Markdown Style</p>
     {#if !isLoaded}
       <div class="transcript-empty-state markdown-empty-state">
-        <p class="empty-intro">Codex Session Observatory is built from the Cosmic Horizon approach to observable AI-assisted work.</p>
+        <p class="empty-intro"
+          >Codex Session Observatory is built from the Cosmic Horizon approach to observable AI-assisted work.</p
+        >
         <p class="empty-provenance">
           Cosmic Horizon Archive
           <a href={COSMIC_HORIZON_URL} onclick={visitCosmicHorizon}>[Visit]</a>
         </p>
         {#if publicReleaseStatus !== null}
-          <p class="empty-version"><UpdateNotice releaseStatus={publicReleaseStatus} presentation="markdown" /></p>
+          <p class="empty-version"
+            ><UpdateNotice releaseStatus={publicReleaseStatus} presentation="markdown" /></p
+          >
         {/if}
         <p class="empty-selection">Select a session from Sessions to begin.</p>
         <p class="empty-metadata markdown-empty-metadata">Current theme: {theme}</p>
@@ -96,25 +108,30 @@
           {@const timestamp = formatEntryTimestamp(block.timestamp)}
           <section class="markdown-block" data-family={label.family} data-kind={block.entry_type}>
             <div class="transcript-message-header">
-            <button
-              type="button"
-              class="markdown-block-toggle"
-              aria-expanded={!isCollapsed}
-              onclick={() => onToggleBlock(index)}
-            >
-              <span class="transcript-toggle-marker" aria-hidden="true">{isCollapsed ? '>' : 'v'}</span>
-              <strong>[{label.label}]</strong>
-              {#if timestamp !== null}
-                <time
-                  class="transcript-block-timestamp"
-                  datetime={timestamp.datetime}
-                  title={`Original timestamp: ${timestamp.datetime}`}
-                >{timestamp.label}</time>
+              <button
+                type="button"
+                class="markdown-block-toggle"
+                aria-expanded={!isCollapsed}
+                onclick={() => onToggleBlock(index)}
+              >
+                <span class="transcript-toggle-marker" aria-hidden="true"
+                  >{isCollapsed ? '>' : 'v'}</span
+                >
+                <strong>[{label.label}]</strong>
+                {#if timestamp !== null}
+                  <time
+                    class="transcript-block-timestamp"
+                    datetime={timestamp.datetime}
+                    title={`Original timestamp: ${timestamp.datetime}`}>{timestamp.label}</time
+                  >
+                {/if}
+              </button>
+              {#if onToggleCollection}
+                <CollectionToggle
+                  selected={collectedBlocks[index] ?? false}
+                  onToggle={() => onToggleCollection?.(index)}
+                />
               {/if}
-            </button>
-            {#if onToggleCollection}
-              <CollectionToggle selected={collectedBlocks[index] ?? false} onToggle={() => onToggleCollection?.(index)} />
-            {/if}
             </div>
             {#if !isCollapsed}
               <MessageContent {block} />

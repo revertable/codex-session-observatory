@@ -5,17 +5,29 @@ import type { SystemFont } from './control-room/font-preferences'
 import type { ApiErrorDto, ErrorResponseDto, FilterDto, ParseResponseDto } from './parse-contract'
 import type { LocateParentSessionResponse } from './parent-session-contract'
 import type { ExportWorklogResponse } from './worklog-contract'
-import type { NavigatorApi, SessionPage, SessionHierarchy, NavigatorTarget, SearchProgress, SessionSearchResult } from './session-navigator/contract'
+import type {
+  NavigatorApi,
+  SessionPage,
+  SessionHierarchy,
+  NavigatorTarget,
+  SearchProgress,
+  SessionSearchResult,
+} from './session-navigator/contract'
 
 async function navigatorInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  try { return await invoke<T>(command, args) }
-  catch (error) { throw normalizeApiError(error) }
+  try {
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw normalizeApiError(error)
+  }
 }
 
 export const sessionNavigatorApi: NavigatorApi = {
   reload: () => navigatorInvoke<SessionPage>('reload_session_navigator'),
-  flat: (snapshot_id, cursor) => navigatorInvoke<SessionPage>('list_sessions_flat', { request: { snapshot_id, cursor } }),
-  hierarchy: (snapshot_id) => navigatorInvoke<SessionHierarchy>('list_sessions_hierarchy', { request: { snapshot_id } }),
+  flat: (snapshot_id, cursor) =>
+    navigatorInvoke<SessionPage>('list_sessions_flat', { request: { snapshot_id, cursor } }),
+  hierarchy: (snapshot_id) =>
+    navigatorInvoke<SessionHierarchy>('list_sessions_hierarchy', { request: { snapshot_id } }),
   search: (query, onProgress) => {
     const progress = new Channel<SearchProgress>()
     progress.onmessage = onProgress
@@ -23,9 +35,11 @@ export const sessionNavigatorApi: NavigatorApi = {
   },
 }
 
-export const resolveNavigatorSession = (request: NavigatorTarget) => navigatorInvoke<string>('resolve_navigator_session', { request })
+export const resolveNavigatorSession = (request: NavigatorTarget) =>
+  navigatorInvoke<string>('resolve_navigator_session', { request })
 export const listSystemFonts = () => navigatorInvoke<SystemFont[]>('list_system_fonts')
-export const openNavigatorContainingFolder = (request: NavigatorTarget) => navigatorInvoke<void>('open_navigator_containing_folder', { request })
+export const openNavigatorContainingFolder = (request: NavigatorTarget) =>
+  navigatorInvoke<void>('open_navigator_containing_folder', { request })
 export const exportNavigatorWorklog = (request: NavigatorTarget, parentDirectory: string) =>
   navigatorInvoke<ExportWorklogResponse>('export_navigator_worklog', { request, parentDirectory })
 

@@ -33,7 +33,10 @@ export interface SessionHierarchy {
   snapshot_id: string
   sessions_root: string
   total: number
-  years: { year: number; months: { month: number; days: { day: number; items: SessionSummary[] }[] }[] }[]
+  years: {
+    year: number
+    months: { month: number; days: { day: number; items: SessionSummary[] }[] }[]
+  }[]
   unfiled_items: SessionSummary[]
   diagnostics: NavigatorDiagnostics
 }
@@ -45,7 +48,18 @@ export interface NavigatorApi {
   search?(query: string, progress: (value: SearchProgress) => void): Promise<SessionSearchResult>
 }
 
-export interface SearchProgress { scanned: number; total: number; unreadable: number }
-export interface SessionSearchResult { page: SessionPage; scanned: number; unreadable: number }
+export interface SearchProgress {
+  scanned: number
+  total: number
+  unreadable: number
+}
+export interface SessionSearchResult {
+  page: SessionPage
+  scanned: number
+  unreadable: number
+}
 
-export interface NavigatorTarget { snapshot_id: string; entry_key: string }
+export interface NavigatorTarget {
+  snapshot_id: string
+  entry_key: string
+}

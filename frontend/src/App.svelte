@@ -37,14 +37,15 @@
   import TranscriptViewer from './lib/rendering/TranscriptViewer.svelte'
   import CollectionPanel from './lib/collection/CollectionPanel.svelte'
   import {
-    createCollectionState, collectionForSelectedPath, createMessageIdentifier,
-    toggleCollectedMessage, clearCollection,
+    createCollectionState,
+    collectionForSelectedPath,
+    createMessageIdentifier,
+    toggleCollectedMessage,
+    clearCollection,
   } from './lib/collection/collection-state'
   import { serializeTranscript } from './lib/rendering/transcript-capture'
   import { transcriptScopeChanged } from './lib/rendering/transcript-scope'
-  import {
-    type TranscriptThemeName,
-  } from './lib/rendering/transcript-themes'
+  import { type TranscriptThemeName } from './lib/rendering/transcript-themes'
   import type { ApiErrorDto } from './lib/parse-contract'
   import { isSpecializedSession } from './lib/specialized-session'
   import { checkPublicReleaseStatus, type PublicReleaseStatus } from './lib/update-check'
@@ -68,8 +69,8 @@
     workflow.selected_file.path,
     workflow.all_observations.transcript_blocks,
   )
-  $: collectedIds = new Set(collection.items.map(item => item.id))
-  $: collectedBlocks = workflow.observations.transcript_blocks.map(block =>
+  $: collectedIds = new Set(collection.items.map((item) => item.id))
+  $: collectedBlocks = workflow.observations.transcript_blocks.map((block) =>
     collectedIds.has(messageIds.get(block) ?? ''),
   )
 
@@ -95,7 +96,8 @@
 
   async function selectNavigatorSession(item: SessionSummary) {
     if (workflow.status === 'loading' || isExportingWorklog || isLocatingParentSession) return
-    if (sessionPathKey(workflow.selected_file.path) !== sessionPathKey(item.path)) selectJsonl(item.path)
+    if (sessionPathKey(workflow.selected_file.path) !== sessionPathKey(item.path))
+      selectJsonl(item.path)
     await loadSelectedJsonl(item.path)
   }
 
@@ -134,12 +136,7 @@
   }
 
   function replaceTheme(nextTheme: TranscriptThemeName) {
-    const shouldResetCollapse = transcriptScopeChanged(
-      workflow,
-      selectedTheme,
-      workflow,
-      nextTheme,
-    )
+    const shouldResetCollapse = transcriptScopeChanged(workflow, selectedTheme, workflow, nextTheme)
     selectedTheme = nextTheme
     if (shouldResetCollapse) {
       collapsedBlocks = {}
@@ -239,7 +236,11 @@
     })
 
     if (transcriptText === '') {
-      feedback.finish(feedback.begin('capture', '', true), 'warning', 'No transcript text available.')
+      feedback.finish(
+        feedback.begin('capture', '', true),
+        'warning',
+        'No transcript text available.',
+      )
       return
     }
 
@@ -268,16 +269,24 @@
       return
     }
 
-    await runWorklogExport(() => Promise.resolve(metadata.absolute_path),
-      parent => exportWorklog(metadata.absolute_path, parent))
+    await runWorklogExport(
+      () => Promise.resolve(metadata.absolute_path),
+      (parent) => exportWorklog(metadata.absolute_path, parent),
+    )
   }
 
   async function handleNavigatorExport(target: NavigatorTarget): Promise<void> {
     if (isExportingWorklog) return
-    return runWorklogExport(() => resolveNavigatorSession(target), parent => exportNavigatorWorklog(target, parent))
+    return runWorklogExport(
+      () => resolveNavigatorSession(target),
+      (parent) => exportNavigatorWorklog(target, parent),
+    )
   }
 
-  async function runWorklogExport(resolveSource: () => Promise<string>, perform: (parent: string) => Promise<ExportWorklogResponse>): Promise<void> {
+  async function runWorklogExport(
+    resolveSource: () => Promise<string>,
+    perform: (parent: string) => Promise<ExportWorklogResponse>,
+  ): Promise<void> {
     isExportingWorklog = true
     const token = feedback.begin('export', 'Preparing worklog export…')
     try {
@@ -290,19 +299,34 @@
       feedback.finish(token, 'progress', 'Exporting worklog…')
       const result = await perform(parentDirectory)
       if (!result.folder_opened) {
-        feedback.finish(token, 'warning', result.refreshed
-          ? 'Worklog refreshed, but folder could not be opened.'
-          : 'Worklog exported, but folder could not be opened.')
+        feedback.finish(
+          token,
+          'warning',
+          result.refreshed
+            ? 'Worklog refreshed, but folder could not be opened.'
+            : 'Worklog exported, but folder could not be opened.',
+        )
       } else {
-        feedback.finish(token, 'success', result.refreshed
-          ? `Worklog refreshed successfully: ${displayFriendlyPath(result.bundle_path)}`
-          : `Worklog exported successfully: ${displayFriendlyPath(result.bundle_path)}`)
+        feedback.finish(
+          token,
+          'success',
+          result.refreshed
+            ? `Worklog refreshed successfully: ${displayFriendlyPath(result.bundle_path)}`
+            : `Worklog exported successfully: ${displayFriendlyPath(result.bundle_path)}`,
+        )
       }
     } catch (error) {
       const apiError = normalizeLoadError(error)
-      feedback.finish(token, 'error', apiError.code === 'target_not_safe_to_overwrite'
-        ? 'Target not safe to overwrite.' : `Worklog export failed: ${apiError.message}`)
-    } finally { isExportingWorklog = false }
+      feedback.finish(
+        token,
+        'error',
+        apiError.code === 'target_not_safe_to_overwrite'
+          ? 'Target not safe to overwrite.'
+          : `Worklog export failed: ${apiError.message}`,
+      )
+    } finally {
+      isExportingWorklog = false
+    }
   }
 
   async function openParentSession() {
@@ -332,7 +356,11 @@
         return
       }
       if (result.status !== 'found' || result.path == null) {
-        feedback.finish(token, result.status === 'unavailable' ? 'error' : 'warning', result.message)
+        feedback.finish(
+          token,
+          result.status === 'unavailable' ? 'error' : 'warning',
+          result.message,
+        )
         return
       }
 
@@ -386,8 +414,12 @@
     {selectedTheme}
     collectionOpen={collection.isOpen}
     {sessionsOpen}
-    onToggleSessions={() => { sessionsOpen = !sessionsOpen }}
-    onToggleCollection={() => { collection = { ...collection, isOpen: !collection.isOpen } }}
+    onToggleSessions={() => {
+      sessionsOpen = !sessionsOpen
+    }}
+    onToggleCollection={() => {
+      collection = { ...collection, isOpen: !collection.isOpen }
+    }}
     {isExportingWorklog}
     onRefresh={loadSelectedJsonl}
     onReset={resetToIdle}
@@ -398,60 +430,79 @@
   />
 
   <AppLayout collectionOpen={collection.isOpen} {sessionsOpen} theme={selectedTheme}>
-  {#snippet navigator()}
-    <SessionNavigator selectedPath={workflow.selected_file.path}
-      selectedThreadId={workflow.loaded_file.session?.identity?.thread_id ?? null}
-      theme={selectedTheme}
-      visible={sessionsOpen}
-      selecting={workflow.status === 'loading' || isExportingWorklog || isLocatingParentSession}
-      onSelect={selectNavigatorSession} onExport={handleNavigatorExport} />
-  {/snippet}
-  {#snippet transcript()}
-  <TranscriptActions
-    status={workflow.status}
-    hasSelectedPath={workflow.selected_file.path.trim() !== ''}
-    canCaptureTranscript={workflow.loaded_file.session?.capabilities.can_show_transcript === true}
-    onCapture={captureTranscript}
-    onRefresh={loadSelectedJsonl}
-  />
-  <section class="transcript-body" aria-label="Transcript view">
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable content must be keyboard focusable.) -->
-    <article
-      bind:this={transcriptViewport}
-      class="transcript-viewport panel-scroll" role="region" tabindex="0" aria-label="Transcript content"
-    >
-      <div class="transcript-content">
-      {#if workflow.loaded_file.session !== null && isSpecializedSession(workflow.loaded_file.session)}
-        <SpecializedSessionPanel
-          session={workflow.loaded_file.session}
-          isLocatingParent={isLocatingParentSession}
-          onOpenParent={openParentSession}
-        />
-      {:else}
-        <TranscriptViewer
-          theme={selectedTheme}
-          isLoaded={workflow.loaded_file.metadata !== null}
-          {publicReleaseStatus}
-          observedEventCounts={workflow.loaded_file.observed_event_counts}
-          blocks={workflow.observations.transcript_blocks}
-          {messageIds}
-          references={workflow.observations.referenced_conversations}
-          {collapsedBlocks}
-          onToggleBlock={toggleTranscriptBlock}
-          {collectedBlocks}
-          onToggleCollection={toggleCollection}
-        />
-      {/if}
-      </div>
-    </article>
-  </section>
+    {#snippet navigator()}
+      <SessionNavigator
+        selectedPath={workflow.selected_file.path}
+        selectedThreadId={workflow.loaded_file.session?.identity?.thread_id ?? null}
+        theme={selectedTheme}
+        visible={sessionsOpen}
+        selecting={workflow.status === 'loading' || isExportingWorklog || isLocatingParentSession}
+        onSelect={selectNavigatorSession}
+        onExport={handleNavigatorExport}
+      />
+    {/snippet}
+    {#snippet transcript()}
+      <TranscriptActions
+        status={workflow.status}
+        hasSelectedPath={workflow.selected_file.path.trim() !== ''}
+        canCaptureTranscript={workflow.loaded_file.session?.capabilities.can_show_transcript ===
+          true}
+        onCapture={captureTranscript}
+        onRefresh={loadSelectedJsonl}
+      />
+      <section class="transcript-body" aria-label="Transcript view">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable content must be keyboard focusable.) -->
+        <article
+          bind:this={transcriptViewport}
+          class="transcript-viewport panel-scroll"
+          role="region"
+          tabindex="0"
+          aria-label="Transcript content"
+        >
+          <div class="transcript-content">
+            {#if workflow.loaded_file.session !== null && isSpecializedSession(workflow.loaded_file.session)}
+              <SpecializedSessionPanel
+                session={workflow.loaded_file.session}
+                isLocatingParent={isLocatingParentSession}
+                onOpenParent={openParentSession}
+              />
+            {:else}
+              <TranscriptViewer
+                theme={selectedTheme}
+                isLoaded={workflow.loaded_file.metadata !== null}
+                {publicReleaseStatus}
+                observedEventCounts={workflow.loaded_file.observed_event_counts}
+                blocks={workflow.observations.transcript_blocks}
+                {messageIds}
+                references={workflow.observations.referenced_conversations}
+                {collapsedBlocks}
+                onToggleBlock={toggleTranscriptBlock}
+                {collectedBlocks}
+                onToggleCollection={toggleCollection}
+              />
+            {/if}
+          </div>
+        </article>
+      </section>
 
-  <PanelScrollActions viewport={transcriptViewport} label="Transcript" disabled={workflow.status !== 'loaded'} />
-  {/snippet}
-  {#snippet panel()}
-    <CollectionPanel items={collection.items} theme={selectedTheme}
-      onClear={() => { collection = clearCollection(collection) }} />
-  {/snippet}
+      <PanelScrollActions
+        viewport={transcriptViewport}
+        label="Transcript"
+        disabled={workflow.status !== 'loaded'}
+      />
+    {/snippet}
+    {#snippet panel()}
+      <CollectionPanel
+        items={collection.items}
+        theme={selectedTheme}
+        onClear={() => {
+          collection = clearCollection(collection)
+        }}
+      />
+    {/snippet}
   </AppLayout>
-  <TranscriptSearch viewport={transcriptViewport} session={workflow.loaded_file.metadata?.absolute_path ?? ''} />
+  <TranscriptSearch
+    viewport={transcriptViewport}
+    session={workflow.loaded_file.metadata?.absolute_path ?? ''}
+  />
 </main>

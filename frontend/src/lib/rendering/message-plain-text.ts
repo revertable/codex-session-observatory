@@ -39,23 +39,51 @@ function inlineText(nodes: MessageNode[]): string {
 
 function nodeText(node: MessageNode): string {
   switch (node.type) {
-    case 'text': case 'code_inline': case 'code_block': return node.text ?? ''
-    case 'soft_break': case 'hard_break': return '\n'
-    case 'paragraph': case 'strong': case 'emphasis': return inlineText(node.children ?? [])
+    case 'text':
+    case 'code_inline':
+    case 'code_block':
+      return node.text ?? ''
+    case 'soft_break':
+    case 'hard_break':
+      return '\n'
+    case 'paragraph':
+    case 'strong':
+    case 'emphasis':
+      return inlineText(node.children ?? [])
     case 'link': {
       const label = inlineText(node.children ?? [])
-      return node.href === null || node.href === undefined || label === node.href ? label : label + ' (' + node.href + ')'
+      return node.href === null || node.href === undefined || label === node.href
+        ? label
+        : label + ' (' + node.href + ')'
     }
-    case 'table': return (node.children ?? []).map(nodeText).join('\n')
-    case 'table_head': case 'table_body': return (node.children ?? []).map(nodeText).join('\n')
-    case 'table_row': return (node.children ?? []).map(nodeText).join('\t')
-    case 'table_header_cell': case 'table_cell': return inlineText(node.children ?? [])
-    case 'list_item': return blockText(node.children ?? [])
-    case 'unordered_list': case 'ordered_list':
-      return (node.children ?? []).map((item, index) => {
-        const prefix = node.type === 'ordered_list' ? String((node.start ?? 1) + index) + '. ' : '- '
-        const lines = nodeText(item).split('\n')
-        return prefix + lines[0] + lines.slice(1).map(line => '\n' + ' '.repeat(prefix.length) + line).join('')
-      }).join('\n')
+    case 'table':
+      return (node.children ?? []).map(nodeText).join('\n')
+    case 'table_head':
+    case 'table_body':
+      return (node.children ?? []).map(nodeText).join('\n')
+    case 'table_row':
+      return (node.children ?? []).map(nodeText).join('\t')
+    case 'table_header_cell':
+    case 'table_cell':
+      return inlineText(node.children ?? [])
+    case 'list_item':
+      return blockText(node.children ?? [])
+    case 'unordered_list':
+    case 'ordered_list':
+      return (node.children ?? [])
+        .map((item, index) => {
+          const prefix =
+            node.type === 'ordered_list' ? String((node.start ?? 1) + index) + '. ' : '- '
+          const lines = nodeText(item).split('\n')
+          return (
+            prefix +
+            lines[0] +
+            lines
+              .slice(1)
+              .map((line) => '\n' + ' '.repeat(prefix.length) + line)
+              .join('')
+          )
+        })
+        .join('\n')
   }
 }

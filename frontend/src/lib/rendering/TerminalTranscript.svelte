@@ -2,7 +2,11 @@
   import { openExternalLink } from './external-links.ts'
   import MessageContent from './MessageContent.svelte'
   import CollectionToggle from '../collection/CollectionToggle.svelte'
-  import type { ObservedEventCountDto, ReferencedConversationDto, TranscriptBlockDto } from '../parse-contract'
+  import type {
+    ObservedEventCountDto,
+    ReferencedConversationDto,
+    TranscriptBlockDto,
+  } from '../parse-contract'
   import type { PublicReleaseStatus } from '../update-check'
   import { formatEntryTimestamp } from './entry-timestamp.ts'
   import { renderLabelForKind } from './render-labels'
@@ -65,11 +69,18 @@
 </script>
 
 <div class="transcript-presentation terminal-transcript" aria-label="Terminal transcript">
-
   {#if !isLoaded}
     {#if showIdentityNote}
-      <div>Codex Session Observatory is built from the Cosmic Horizon approach to observable AI-assisted work.</div>
-      <div>Cosmic Horizon Archive&nbsp; <a class="terminal-visit-link" href={COSMIC_HORIZON_URL} onclick={visitCosmicHorizon}>[Visit]</a></div>
+      <div
+        >Codex Session Observatory is built from the Cosmic Horizon approach to observable AI-assisted work.</div
+      >
+      <div
+        >Cosmic Horizon Archive&nbsp; <a
+          class="terminal-visit-link"
+          href={COSMIC_HORIZON_URL}
+          onclick={visitCosmicHorizon}>[Visit]</a
+        ></div
+      >
       {#if publicReleaseStatus !== null}
         <div><UpdateNotice releaseStatus={publicReleaseStatus} presentation="terminal" /></div>
       {/if}
@@ -104,21 +115,26 @@
         {@const timestamp = formatEntryTimestamp(block.timestamp)}
         <section class="terminal-block" data-family={label.family} data-kind={block.entry_type}>
           <div class="transcript-message-header">
-          <button
-            type="button"
-            class="terminal-block-toggle"
-            aria-expanded={!isCollapsed}
-            onclick={() => onToggleBlock(index)}
-          >
-            {isCollapsed ? '[>]' : '[v]'} {displayLabel(block)}{#if timestamp !== null}<time
-                class="terminal-block-timestamp"
-                datetime={timestamp.datetime}
-                title={`Original timestamp: ${timestamp.datetime}`}
-              > · {timestamp.label}</time>{/if}
-          </button>
-          {#if onToggleCollection}
-            <CollectionToggle selected={collectedBlocks[index] ?? false} onToggle={() => onToggleCollection?.(index)} />
-          {/if}
+            <button
+              type="button"
+              class="terminal-block-toggle"
+              aria-expanded={!isCollapsed}
+              onclick={() => onToggleBlock(index)}
+            >
+              {isCollapsed ? '[>]' : '[v]'}
+              {displayLabel(block)}{#if timestamp !== null}<time
+                  class="terminal-block-timestamp"
+                  datetime={timestamp.datetime}
+                  title={`Original timestamp: ${timestamp.datetime}`}
+                > · {timestamp.label}</time
+                >{/if}
+            </button>
+            {#if onToggleCollection}
+              <CollectionToggle
+                selected={collectedBlocks[index] ?? false}
+                onToggle={() => onToggleCollection?.(index)}
+              />
+            {/if}
           </div>
           {#if !isCollapsed}
             <MessageContent {block} />

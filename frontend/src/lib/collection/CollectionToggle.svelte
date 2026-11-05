@@ -15,7 +15,17 @@
   title={selected ? 'Remove from Collection' : 'Add to Collection'}
   onclick={onToggle}
 >
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
     {#if selected}
       <path d="m5 12 4 4L19 6" />
     {:else}

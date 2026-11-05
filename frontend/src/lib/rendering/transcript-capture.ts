@@ -16,7 +16,8 @@ export interface TranscriptCaptureInput {
   collapsedBlocks: Readonly<Record<number, boolean>>
 }
 
-const TERMINAL_SEPARATOR = '========================================================================'
+const TERMINAL_SEPARATOR =
+  '========================================================================'
 
 export function serializeTranscript(input: TranscriptCaptureInput): string {
   switch (input.theme) {

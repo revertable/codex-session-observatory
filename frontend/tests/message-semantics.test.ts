@@ -7,18 +7,25 @@ import { messagePlainText } from '../src/lib/rendering/message-plain-text.ts'
 import type { TranscriptBlockDto } from '../src/lib/parse-contract.ts'
 import { collectionTextParts } from '../src/lib/collection/content-typography.ts'
 
-const block = (content: string, entry_type: TranscriptBlockDto['entry_type'] = 'you'): TranscriptBlockDto =>
-  ({ entry_type, label: '[YOU]', title: '[YOU]', timestamp: null, content })
-const walk = (nodes: MessageNode[]): MessageNode[] => nodes.flatMap(node => [node, ...walk(node.children ?? [])])
+const block = (
+  content: string,
+  entry_type: TranscriptBlockDto['entry_type'] = 'you',
+): TranscriptBlockDto => ({ entry_type, label: '[YOU]', title: '[YOU]', timestamp: null, content })
+const walk = (nodes: MessageNode[]): MessageNode[] =>
+  nodes.flatMap((node) => [node, ...walk(node.children ?? [])])
 
 test('reference links retain Markdown semantics and reject unsafe destinations', () => {
   const valid = '[**한글 docs**][guide]\n\n[guide]: https://example.com/docs "Guide"'
   const semantic = parseMessageMarkdown(valid)
   assert.equal(messagePlainText(semantic), '한글 docs (https://example.com/docs)')
-  assert.ok(walk(semantic.nodes).some(node => node.type === 'strong'))
-  assert.ok(walk(semantic.nodes).some(node => node.type === 'link' && node.href === 'https://example.com/docs'))
+  assert.ok(walk(semantic.nodes).some((node) => node.type === 'strong'))
+  assert.ok(
+    walk(semantic.nodes).some(
+      (node) => node.type === 'link' && node.href === 'https://example.com/docs',
+    ),
+  )
   const unsafe = parseMessageMarkdown('[bad][target]\n\n[target]: javascript:alert(1)')
-  assert.ok(walk(unsafe.nodes).every(node => node.type !== 'link' || node.href == null))
+  assert.ok(walk(unsafe.nodes).every((node) => node.type !== 'link' || node.href == null))
 })
 
 test('unclosed multiline reference definitions terminate within an isolated safety deadline', () => {
@@ -47,9 +54,15 @@ test('unclosed multiline reference definitions terminate within an isolated safe
       }
       assert.ok(sawEnd, 'trailing text remains available');
     `
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
-      timeout: 15000, encoding: 'utf8', maxBuffer: 1024 * 1024,
-    })
+    const result = spawnSync(
+      process.execPath,
+      ['--experimental-strip-types', '--input-type=module', '-e', script],
+      {
+        timeout: 15000,
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024,
+      },
+    )
     assert.ifError(result.error)
     assert.equal(result.status, 0, result.stderr)
   }
@@ -57,19 +70,44 @@ test('unclosed multiline reference definitions terminate within an isolated safe
 
 test('Collection typography separates prose, raw code and logs without rewriting source text', () => {
   for (const newline of ['\n', '\r\n', '\r']) {
-    const text = ['일반 English **bold** `inline code`', '', '```ts', '  const value = "한글";  ', '```', '', '다음 문단', '', '    indented()', '', '| A | B |', '| --- | --- |', '| x | y |'].join(newline)
+    const text = [
+      '일반 English **bold** `inline code`',
+      '',
+      '```ts',
+      '  const value = "한글";  ',
+      '```',
+      '',
+      '다음 문단',
+      '',
+      '    indented()',
+      '',
+      '| A | B |',
+      '| --- | --- |',
+      '| x | y |',
+    ].join(newline)
     const parts = collectionTextParts(block(text))
-    assert.equal(parts.map(p => p.text).join(''), text)
-    assert.ok(parts.some(p => !p.code && p.text.includes('일반 English **bold**')))
-    assert.ok(parts.some(p => p.code && p.text === '`inline code`'))
-    assert.ok(parts.some(p => p.code && p.text.includes('```ts') && p.text.includes('  const value')))
-    assert.ok(parts.some(p => p.code && p.text.includes('    indented()')))
-    assert.ok(parts.some(p => p.code && p.text.includes('| A | B |')))
+    assert.equal(parts.map((p) => p.text).join(''), text)
+    assert.ok(parts.some((p) => !p.code && p.text.includes('일반 English **bold**')))
+    assert.ok(parts.some((p) => p.code && p.text === '`inline code`'))
+    assert.ok(
+      parts.some((p) => p.code && p.text.includes('```ts') && p.text.includes('  const value')),
+    )
+    assert.ok(parts.some((p) => p.code && p.text.includes('    indented()')))
+    assert.ok(parts.some((p) => p.code && p.text.includes('| A | B |')))
   }
   for (const kind of ['tool_call', 'tool_result'] as const) {
-    assert.deepEqual(collectionTextParts(block('  literal `text`\n\toutput  ', kind)), [{ text: '  literal `text`\n\toutput  ', code: true }])
+    assert.deepEqual(collectionTextParts(block('  literal `text`\n\toutput  ', kind)), [
+      { text: '  literal `text`\n\toutput  ', code: true },
+    ])
   }
-  for (const text of ['', 'plain paragraph', 'unmatched `code', '\\`escaped`', '`first\n\nsecond`', '`first\r\n\r\nsecond`']) {
+  for (const text of [
+    '',
+    'plain paragraph',
+    'unmatched `code',
+    '\\`escaped`',
+    '`first\n\nsecond`',
+    '`first\r\n\r\nsecond`',
+  ]) {
     assert.deepEqual(collectionTextParts(block(text)), [{ text, code: false }])
   }
 })
@@ -90,9 +128,10 @@ test('message semantics preserve newlines, entities, code, and multiple paragrap
     ['```js\n  code &amp;  \n```', '  code &amp;  \n'],
     ['[docs](https://example.com/docs)', 'docs (https://example.com/docs)'],
   ]
-  for (const [source, expected] of cases) assert.equal(messagePlainText(parseMessageMarkdown(source)), expected, source)
-  assert.ok(walk(parseMessageMarkdown('a\nb').nodes).some(node => node.type === 'soft_break'))
-  assert.ok(walk(parseMessageMarkdown('a  \nb').nodes).some(node => node.type === 'hard_break'))
+  for (const [source, expected] of cases)
+    assert.equal(messagePlainText(parseMessageMarkdown(source)), expected, source)
+  assert.ok(walk(parseMessageMarkdown('a\nb').nodes).some((node) => node.type === 'soft_break'))
+  assert.ok(walk(parseMessageMarkdown('a  \nb').nodes).some((node) => node.type === 'hard_break'))
 })
 
 test('cache never mutates DTO and invalidates on content changes; technical blocks stay plain', () => {
@@ -108,19 +147,43 @@ test('cache never mutates DTO and invalidates on content changes; technical bloc
 })
 
 test('tables preserve headers, rows, alignment, inline semantics and surrounding blocks', () => {
-  const source = 'Before\n\n| Left | Center | Right |\n| :--- | :---: | ---: |\n| **강조** | *italic* `code` | [docs](https://example.com/docs) |\n| a\\|b | `c\\|d` | &amp; <tag> |\n\nAfter'
+  const source =
+    'Before\n\n| Left | Center | Right |\n| :--- | :---: | ---: |\n| **강조** | *italic* `code` | [docs](https://example.com/docs) |\n| a\\|b | `c\\|d` | &amp; <tag> |\n\nAfter'
   const semantic = parseMessageMarkdown(source)
-  assert.deepEqual(semantic.nodes.map(node => node.type), ['paragraph', 'table', 'paragraph'])
+  assert.deepEqual(
+    semantic.nodes.map((node) => node.type),
+    ['paragraph', 'table', 'paragraph'],
+  )
   const table = semantic.nodes[1]
-  assert.deepEqual(table.children?.map(node => node.type), ['table_head', 'table_body'])
+  assert.deepEqual(
+    table.children?.map((node) => node.type),
+    ['table_head', 'table_body'],
+  )
   const headCells = table.children?.[0].children?.[0].children ?? []
-  assert.deepEqual(headCells.map(node => node.type), ['table_header_cell', 'table_header_cell', 'table_header_cell'])
-  assert.deepEqual(headCells.map(node => node.alignment), ['left', 'center', 'right'])
+  assert.deepEqual(
+    headCells.map((node) => node.type),
+    ['table_header_cell', 'table_header_cell', 'table_header_cell'],
+  )
+  assert.deepEqual(
+    headCells.map((node) => node.alignment),
+    ['left', 'center', 'right'],
+  )
   const rows = table.children?.[1].children ?? []
   assert.equal(rows.length, 2)
-  assert.deepEqual(rows[0].children?.map(node => node.alignment), ['left', 'center', 'right'])
-  assert.deepEqual(rows[0].children?.map(node => node.children?.filter(child => child.type !== 'text').map(child => child.type)), [['strong'], ['emphasis', 'code_inline'], ['link']])
-  assert.equal(messagePlainText(semantic), 'Before\n\nLeft\tCenter\tRight\n강조\titalic code\tdocs (https://example.com/docs)\na|b\tc|d\t& <tag>\n\nAfter')
+  assert.deepEqual(
+    rows[0].children?.map((node) => node.alignment),
+    ['left', 'center', 'right'],
+  )
+  assert.deepEqual(
+    rows[0].children?.map((node) =>
+      node.children?.filter((child) => child.type !== 'text').map((child) => child.type),
+    ),
+    [['strong'], ['emphasis', 'code_inline'], ['link']],
+  )
+  assert.equal(
+    messagePlainText(semantic),
+    'Before\n\nLeft\tCenter\tRight\n강조\titalic code\tdocs (https://example.com/docs)\na|b\tc|d\t& <tag>\n\nAfter',
+  )
 })
 
 test('table boundaries follow markdown-it grammar without changing raw DTO or code blocks', () => {
@@ -135,20 +198,33 @@ test('table boundaries follow markdown-it grammar without changing raw DTO or co
   const malformed = '| A | B |\n|---| nope |\n| one | two |'
   assert.equal(messagePlainText(parseMessageMarkdown(malformed)), malformed)
   const fenced = '```\n' + headerOnly + '\n```'
-  assert.deepEqual(parseMessageMarkdown(fenced).nodes.map(node => node.type), ['code_block'])
+  assert.deepEqual(
+    parseMessageMarkdown(fenced).nodes.map((node) => node.type),
+    ['code_block'],
+  )
   assert.equal(messagePlainText(parseMessageMarkdown(fenced)), headerOnly + '\n')
-  const nested = parseMessageMarkdown('- First\n\n  | A | B |\n  |---|---|\n  | one | two |\n\n- Last')
+  const nested = parseMessageMarkdown(
+    '- First\n\n  | A | B |\n  |---|---|\n  | one | two |\n\n- Last',
+  )
   assert.equal(nested.nodes[0].type, 'unordered_list')
   assert.equal(nested.nodes[0].children?.length, 2)
-  assert.ok(walk(nested.nodes).some(node => node.type === 'table'))
+  assert.ok(walk(nested.nodes).some((node) => node.type === 'table'))
   assert.ok(messagePlainText(nested).endsWith('- Last'))
 })
 
 test('table cells retain existing entity and link security boundaries', () => {
-  for (const target of ['javascript:alert%281%29', '&#106;avascript:alert%281%29', 'java&#x09;script:evil', 'data:text/html,x', 'file:///private']) {
+  for (const target of [
+    'javascript:alert%281%29',
+    '&#106;avascript:alert%281%29',
+    'java&#x09;script:evil',
+    'data:text/html,x',
+    'file:///private',
+  ]) {
     const semantic = parseMessageMarkdown('| Cell |\n|---|\n| [bad](' + target + ') |')
-    assert.ok(walk(semantic.nodes).every(node => node.type !== 'link' || node.href == null))
+    assert.ok(walk(semantic.nodes).every((node) => node.type !== 'link' || node.href == null))
   }
-  const cells = walk(parseMessageMarkdown('| Cell |\n|---|\n| &lt;script&gt;alert(1)&lt;/script&gt; |').nodes)
-  assert.ok(cells.some(node => node.type === 'text' && node.text?.includes('<script>')))
+  const cells = walk(
+    parseMessageMarkdown('| Cell |\n|---|\n| &lt;script&gt;alert(1)&lt;/script&gt; |').nodes,
+  )
+  assert.ok(cells.some((node) => node.type === 'text' && node.text?.includes('<script>')))
 })

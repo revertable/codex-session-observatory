@@ -21,6 +21,5 @@
         <dd><code>{reference.conversation_id ?? 'Not provided'}</code></dd>
       </div>
     </dl>
-
   </aside>
 {/each}

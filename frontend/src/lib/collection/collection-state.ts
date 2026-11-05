@@ -29,9 +29,7 @@ export function identifyMessages(
   const occurrences = new Map<string, number>()
   const keys = new Map<TranscriptBlockDto, string>()
   for (const block of blocks) {
-    const signature = JSON.stringify([
-      sourcePath, block.entry_type, block.timestamp, block.content,
-    ])
+    const signature = JSON.stringify([sourcePath, block.entry_type, block.timestamp, block.content])
     const occurrence = occurrences.get(signature) ?? 0
     occurrences.set(signature, occurrence + 1)
     keys.set(block, JSON.stringify([signature, occurrence]))
@@ -62,8 +60,8 @@ export function toggleCollectedMessage(
   block: TranscriptBlockDto,
   sourceIndex: number,
 ): CollectionState {
-  if (state.items.some(item => item.id === id)) {
-    return { ...state, items: state.items.filter(item => item.id !== id) }
+  if (state.items.some((item) => item.id === id)) {
+    return { ...state, items: state.items.filter((item) => item.id !== id) }
   }
   return {
     // Automatically open when adding the first item; later additions respect
@@ -71,8 +69,9 @@ export function toggleCollectedMessage(
     isOpen: state.items.length === 0 ? true : state.isOpen,
     // Keep the shared display/copy array in source order. Neither timestamps
     // nor the time of selection determines a message's position.
-    items: [...state.items, { id, sourceIndex, block: Object.freeze({ ...block }) }]
-      .sort((left, right) => left.sourceIndex - right.sourceIndex),
+    items: [...state.items, { id, sourceIndex, block: Object.freeze({ ...block }) }].sort(
+      (left, right) => left.sourceIndex - right.sourceIndex,
+    ),
   }
 }
 
@@ -99,10 +98,12 @@ export function collectionRoleLabel(block: TranscriptBlockDto): string {
  * Only header timestamps are formatted, using the same local label as Transcript.
  */
 export function serializeCollection(items: readonly CollectedMessage[]): string {
-  return items.map(({ block }) => {
-    const role = collectionRoleLabel(block)
-    const label = formatEntryTimestamp(block.timestamp)?.label
-    const timestamp = label === undefined ? '' : ` · ${label}`
-    return `${role}${timestamp}\n${block.content}`
-  }).join('\n\n---\n\n')
+  return items
+    .map(({ block }) => {
+      const role = collectionRoleLabel(block)
+      const label = formatEntryTimestamp(block.timestamp)?.label
+      const timestamp = label === undefined ? '' : ` · ${label}`
+      return `${role}${timestamp}\n${block.content}`
+    })
+    .join('\n\n---\n\n')
 }

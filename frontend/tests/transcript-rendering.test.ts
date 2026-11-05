@@ -7,10 +7,7 @@ import {
   createInitialLoadWorkflowState,
   updateFilter,
 } from '../src/lib/load-workflow.ts'
-import type {
-  ParseResponseDto,
-  TranscriptBlockDto,
-} from '../src/lib/parse-contract.ts'
+import type { ParseResponseDto, TranscriptBlockDto } from '../src/lib/parse-contract.ts'
 import { serializeTranscript } from '../src/lib/rendering/transcript-capture.ts'
 import { formatEntryTimestamp } from '../src/lib/rendering/entry-timestamp.ts'
 import { transcriptScopeChanged } from '../src/lib/rendering/transcript-scope.ts'
@@ -48,16 +45,33 @@ const observedEventCounts = [
 test('question text and ordered options survive every capture presentation', () => {
   const content = 'Choose?\n- second\n- first'
   const question: TranscriptBlockDto = {
-    entry_type: 'codex', label: '[CODEX]', title: '[CODEX]', timestamp: null, content,
+    entry_type: 'codex',
+    label: '[CODEX]',
+    title: '[CODEX]',
+    timestamp: null,
+    content,
   }
-  for (const theme of ['Terminal Style', 'Markdown Style', 'DM Style', 'DM Style (Dark)'] as const) {
+  for (const theme of [
+    'Terminal Style',
+    'Markdown Style',
+    'DM Style',
+    'DM Style (Dark)',
+  ] as const) {
     const captured = serializeTranscript({
-      theme, blocks: [question], references: [], observedEventCounts: [], collapsedBlocks: {},
+      theme,
+      blocks: [question],
+      references: [],
+      observedEventCounts: [],
+      collapsedBlocks: {},
     })
     assert.ok(captured.includes(content))
     assert.equal(captured.split(content).length - 1, 1)
     const collapsed = serializeTranscript({
-      theme, blocks: [question], references: [], observedEventCounts: [], collapsedBlocks: { 0: true },
+      theme,
+      blocks: [question],
+      references: [],
+      observedEventCounts: [],
+      collapsedBlocks: { 0: true },
     })
     assert.ok(!collapsed.includes(content))
   }
@@ -262,7 +276,13 @@ test('capture uses the current frontend filter projection without changing block
 test('all frontend filter combinations preserve the selected block order in capture', () => {
   const allKinds: TranscriptBlockDto[] = [
     { entry_type: 'you', label: '[YOU]', title: '[YOU]', timestamp: null, content: 'content-you' },
-    { entry_type: 'codex', label: '[CODEX]', title: '[CODEX]', timestamp: null, content: 'content-codex' },
+    {
+      entry_type: 'codex',
+      label: '[CODEX]',
+      title: '[CODEX]',
+      timestamp: null,
+      content: 'content-codex',
+    },
     {
       entry_type: 'tool_call',
       label: '[TOOL CALL]',
@@ -277,9 +297,27 @@ test('all frontend filter combinations preserve the selected block order in capt
       timestamp: null,
       content: 'content-tool-result',
     },
-    { entry_type: 'context', label: '[CONTEXT]', title: '[CONTEXT]', timestamp: null, content: 'content-context' },
-    { entry_type: 'task', label: '[TASK]', title: '[TASK]', timestamp: null, content: 'content-task' },
-    { entry_type: 'system', label: '[SYSTEM]', title: '[SYSTEM]', timestamp: null, content: 'content-system' },
+    {
+      entry_type: 'context',
+      label: '[CONTEXT]',
+      title: '[CONTEXT]',
+      timestamp: null,
+      content: 'content-context',
+    },
+    {
+      entry_type: 'task',
+      label: '[TASK]',
+      title: '[TASK]',
+      timestamp: null,
+      content: 'content-task',
+    },
+    {
+      entry_type: 'system',
+      label: '[SYSTEM]',
+      title: '[SYSTEM]',
+      timestamp: null,
+      content: 'content-system',
+    },
   ]
   const response = responseFixture()
   response.parsed_chat_log.transcript_blocks = allKinds
@@ -440,7 +478,13 @@ function responseFixture(): ParseResponseDto {
       entries: [],
       transcript_blocks: [
         { entry_type: 'you', label: '[YOU]', title: '[YOU]', timestamp: null, content: 'request' },
-        { entry_type: 'codex', label: '[CODEX]', title: '[CODEX]', timestamp: null, content: 'answer' },
+        {
+          entry_type: 'codex',
+          label: '[CODEX]',
+          title: '[CODEX]',
+          timestamp: null,
+          content: 'answer',
+        },
         {
           entry_type: 'tool_result',
           label: '[TOOL RESULT]',
@@ -462,7 +506,6 @@ function responseFixture(): ParseResponseDto {
   }
 }
 
-
 test('all captures share message semantics while preserving technical payloads and state', () => {
   const raw = '`CONFIG=9000` &#x20;\nApply\n\n**important**\n\n- A\n- B'
   const code = '```\n  code &amp;  \n```'
@@ -470,15 +513,38 @@ test('all captures share message semantics while preserving technical payloads a
   const inputBlocks: TranscriptBlockDto[] = [
     { entry_type: 'you', label: '[YOU]', title: '[YOU]', timestamp: null, content: raw },
     { entry_type: 'codex', label: '[CODEX]', title: '[CODEX]', timestamp: null, content: code },
-    { entry_type: 'tool_result', label: '[TOOL RESULT]', title: '[TOOL RESULT]', timestamp: null, content: technical },
+    {
+      entry_type: 'tool_result',
+      label: '[TOOL RESULT]',
+      title: '[TOOL RESULT]',
+      timestamp: null,
+      content: technical,
+    },
   ]
   const before = JSON.stringify(inputBlocks)
-  for (const theme of ['Terminal Style', 'Markdown Style', 'DM Style', 'DM Style (Dark)'] as const) {
-    const captured = serializeTranscript({ theme, blocks: inputBlocks, references: [], observedEventCounts: [], collapsedBlocks: {} })
+  for (const theme of [
+    'Terminal Style',
+    'Markdown Style',
+    'DM Style',
+    'DM Style (Dark)',
+  ] as const) {
+    const captured = serializeTranscript({
+      theme,
+      blocks: inputBlocks,
+      references: [],
+      observedEventCounts: [],
+      collapsedBlocks: {},
+    })
     assert.ok(captured.includes('CONFIG=9000  \nApply\n\nimportant\n\n- A\n- B'))
     assert.ok(captured.includes('  code &amp;  \n'))
     assert.ok(captured.includes(technical))
-    const collapsed = serializeTranscript({ theme, blocks: inputBlocks, references: [], observedEventCounts: [], collapsedBlocks: { 0: true, 1: true } })
+    const collapsed = serializeTranscript({
+      theme,
+      blocks: inputBlocks,
+      references: [],
+      observedEventCounts: [],
+      collapsedBlocks: { 0: true, 1: true },
+    })
     assert.ok(!collapsed.includes('CONFIG=9000'))
     assert.ok(!collapsed.includes('  code &amp;'))
     assert.ok(collapsed.includes(technical))
@@ -486,20 +552,40 @@ test('all captures share message semantics while preserving technical payloads a
   assert.equal(JSON.stringify(inputBlocks), before)
 })
 
-
 test('table capture shares readable rows and inline meaning across all themes', () => {
-  const source = '| 대상 | 변경 |\n|---|---|\n| Terminal fenced | panel `#1b2327` |\n| Markdown fenced | **code** |\n| DM Style | *유지* |\n| DM Dark fenced | [docs](https://example.com/docs) |\n| DM Dark inline | `trim()` |'
-  const tableBlock: TranscriptBlockDto = { entry_type: 'codex', label: '[CODEX]', title: '[CODEX]', timestamp: '2026-10-14T01:00:00Z', content: source }
-  const expected = '대상\t변경\nTerminal fenced\tpanel #1b2327\nMarkdown fenced\tcode\nDM Style\t유지\nDM Dark fenced\tdocs (https://example.com/docs)\nDM Dark inline\ttrim()'
-  for (const theme of ['Terminal Style', 'Markdown Style', 'DM Style', 'DM Style (Dark)'] as const) {
-    const input = { theme, blocks: [tableBlock], references, observedEventCounts, collapsedBlocks: {} }
+  const source =
+    '| 대상 | 변경 |\n|---|---|\n| Terminal fenced | panel `#1b2327` |\n| Markdown fenced | **code** |\n| DM Style | *유지* |\n| DM Dark fenced | [docs](https://example.com/docs) |\n| DM Dark inline | `trim()` |'
+  const tableBlock: TranscriptBlockDto = {
+    entry_type: 'codex',
+    label: '[CODEX]',
+    title: '[CODEX]',
+    timestamp: '2026-10-14T01:00:00Z',
+    content: source,
+  }
+  const expected =
+    '대상\t변경\nTerminal fenced\tpanel #1b2327\nMarkdown fenced\tcode\nDM Style\t유지\nDM Dark fenced\tdocs (https://example.com/docs)\nDM Dark inline\ttrim()'
+  for (const theme of [
+    'Terminal Style',
+    'Markdown Style',
+    'DM Style',
+    'DM Style (Dark)',
+  ] as const) {
+    const input = {
+      theme,
+      blocks: [tableBlock],
+      references,
+      observedEventCounts,
+      collapsedBlocks: {},
+    }
     const captured = serializeTranscript(input)
     assert.ok(captured.includes(expected))
     assert.ok(captured.includes('Reference title'))
     assert.ok(captured.includes(formatEntryTimestamp(tableBlock.timestamp)!.label))
     assert.ok(!captured.includes('|---|'))
     assert.ok(!captured.includes('**code**'))
-    assert.ok(!serializeTranscript({ ...input, collapsedBlocks: { 0: true } }).includes('panel #1b2327'))
+    assert.ok(
+      !serializeTranscript({ ...input, collapsedBlocks: { 0: true } }).includes('panel #1b2327'),
+    )
     assert.equal(tableBlock.content, source)
   }
 })

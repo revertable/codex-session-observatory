@@ -20,12 +20,17 @@ export function scrollPanel(element: HTMLElement | undefined, edge: Edge) {
   const cancel = () => {
     cancelAnimationFrame(frame)
     animations.delete(element)
-    for (const event of ['wheel', 'pointerdown', 'keydown']) element.removeEventListener(event, cancel)
+    for (const event of ['wheel', 'pointerdown', 'keydown'])
+      element.removeEventListener(event, cancel)
   }
   animations.set(element, cancel)
-  for (const event of ['wheel', 'pointerdown', 'keydown']) element.addEventListener(event, cancel, { passive: true })
+  for (const event of ['wheel', 'pointerdown', 'keydown'])
+    element.addEventListener(event, cancel, { passive: true })
   const step = (now: number) => {
-    if (!element.isConnected || !element.getClientRects().length) { cancel(); return }
+    if (!element.isConnected || !element.getClientRects().length) {
+      cancel()
+      return
+    }
     const progress = Math.min((now - started) / 200, 1)
     element.scrollTop = start + (destination - start) * (1 - Math.pow(1 - progress, 3))
     if (progress < 1) frame = requestAnimationFrame(step)

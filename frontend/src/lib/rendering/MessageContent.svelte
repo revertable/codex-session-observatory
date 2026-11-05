@@ -10,13 +10,16 @@
   const semantic = $derived(messageSemantics(block))
   const feedback = useStatus()
   let token: StatusToken | undefined
-  const attachment = createMessageAttachment(error => {
-    feedback?.finish(token, error ? 'error' : 'info', error)
-    token = undefined
-  }, href => {
-    token = feedback?.begin('link', '', true)
-    return openExternalLink(href)
-  })
+  const attachment = createMessageAttachment(
+    (error) => {
+      feedback?.finish(token, error ? 'error' : 'info', error)
+      token = undefined
+    },
+    (href) => {
+      token = feedback?.begin('link', '', true)
+      return openExternalLink(href)
+    },
+  )
 </script>
 
 {#if semantic === null}

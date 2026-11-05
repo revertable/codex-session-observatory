@@ -43,19 +43,30 @@ function appendNodes(
         childParent.appendChild(document.createTextNode(node.text ?? ''))
         element.appendChild(childParent)
         break
-      case 'soft_break': case 'hard_break': element = document.createElement('br'); break
+      case 'soft_break':
+      case 'hard_break':
+        element = document.createElement('br')
+        break
       case 'paragraph':
         element = document.createElement(node.tight ? 'span' : 'p')
         if (node.tight) element.className = 'message-tight-paragraph'
         break
-      case 'strong': element = document.createElement('strong'); break
-      case 'emphasis': element = document.createElement('em'); break
-      case 'unordered_list': element = document.createElement('ul'); break
+      case 'strong':
+        element = document.createElement('strong')
+        break
+      case 'emphasis':
+        element = document.createElement('em')
+        break
+      case 'unordered_list':
+        element = document.createElement('ul')
+        break
       case 'ordered_list':
         element = document.createElement('ol')
         element.setAttribute('start', String(node.start ?? 1))
         break
-      case 'list_item': element = document.createElement('li'); break
+      case 'list_item':
+        element = document.createElement('li')
+        break
       case 'table':
         element = document.createElement('div')
         element.className = 'message-table-scroll'
@@ -66,13 +77,23 @@ function appendNodes(
         childParent.className = 'message-table'
         element.appendChild(childParent)
         break
-      case 'table_head': element = document.createElement('thead'); break
-      case 'table_body': element = document.createElement('tbody'); break
-      case 'table_row': element = document.createElement('tr'); break
-      case 'table_header_cell': case 'table_cell':
+      case 'table_head':
+        element = document.createElement('thead')
+        break
+      case 'table_body':
+        element = document.createElement('tbody')
+        break
+      case 'table_row':
+        element = document.createElement('tr')
+        break
+      case 'table_header_cell':
+      case 'table_cell':
         element = document.createElement(node.type === 'table_header_cell' ? 'th' : 'td')
         if (node.type === 'table_header_cell') element.setAttribute('scope', 'col')
-        element.setAttribute('data-align', node.alignment === 'center' || node.alignment === 'right' ? node.alignment : 'left')
+        element.setAttribute(
+          'data-align',
+          node.alignment === 'center' || node.alignment === 'right' ? node.alignment : 'left',
+        )
         break
       case 'link': {
         const href = node.href == null ? null : validatedExternalUrl(node.href)
@@ -138,11 +159,13 @@ export function createMessageAttachment(
   let previousSemantic: MessageSemantics | undefined
   let previousAttachment: Attachment<HTMLElement> | undefined
   return (content, semantic) => {
-    const unchanged = previousAttachment && (content === previousContent || semantic === previousSemantic)
+    const unchanged =
+      previousAttachment && (content === previousContent || semantic === previousSemantic)
     previousContent = content
     previousSemantic = semantic
     if (unchanged) return previousAttachment!
-    previousAttachment = host => untrack(() => mountMessageDom(host, semantic.nodes, onLinkStatus, openLink))
+    previousAttachment = (host) =>
+      untrack(() => mountMessageDom(host, semantic.nodes, onLinkStatus, openLink))
     return previousAttachment
   }
 }

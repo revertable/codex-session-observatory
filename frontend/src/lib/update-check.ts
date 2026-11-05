@@ -32,10 +32,7 @@ interface ReleaseResponse {
   json: () => Promise<unknown>
 }
 
-export type UpdateFetch = (
-  input: string,
-  init: RequestInit,
-) => Promise<ReleaseResponse>
+export type UpdateFetch = (input: string, init: RequestInit) => Promise<ReleaseResponse>
 
 export async function checkPublicReleaseStatus(
   currentVersion: string,
