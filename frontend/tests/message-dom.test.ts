@@ -30,6 +30,18 @@ const recordingDocument = {
   createTextNode: (text: string) => new RecordedNode('#text', text),
 } as unknown as Document
 const flatten = (node: RecordedNode): RecordedNode[] => [node, ...node.children.flatMap(flatten)]
+
+test('browser completion builds a label, line break and inert title using existing elements', () => {
+  const title = '**literal** <img src=x> &amp;'
+  const semantic = parseMessageMarkdown(`::browser-complete{title=${JSON.stringify(title)}}`, true)
+  const { fragment } = buildMessageDom(recordingDocument, semantic.nodes)
+  const paragraph = (fragment as unknown as RecordedNode).children[0]
+  assert.equal(paragraph.tag, 'p')
+  assert.deepEqual(paragraph.children.map((node) => node.tag), ['strong', 'br', '#text'])
+  assert.equal(paragraph.children[0].children[0].text, '🌐 Browser Complete')
+  assert.equal(paragraph.children[2].text, title)
+  assert.ok(flatten(paragraph).every((node) => !['img', 'a', 'button', 'details'].includes(node.tag)))
+})
 test('constructor preserves semantic elements, literal text and whitelisted attributes without HTML APIs', () => {
   const source =
     '**bold** *italic*\n\n`&amp; <tag>`\n\n```\n  literal &amp;  \n```\n\n- first\n- next\n\n3. third\n4. fourth\n\n| L | C | R |\n|:---|:---:|---:|\n| **x** | `y` | [docs](https://example.com/a) |\n\n<script>literal</script>'

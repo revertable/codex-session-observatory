@@ -14,6 +14,56 @@ const block = (
 const walk = (nodes: MessageNode[]): MessageNode[] =>
   nodes.flatMap((node) => [node, ...walk(node.children ?? [])])
 
+test('Codex browser completion renders a label and literal title without changing source', () => {
+  const title = '합성 검증 "완료" **literal** <img src=x> &amp;'
+  const directive = `::browser-complete{title=${JSON.stringify(title)}}`
+  const dto = block(`Before\n${directive}\nAfter`, 'codex')
+  const source = JSON.stringify(dto)
+  const semantic = messageSemantics(dto)!
+  assert.equal(messagePlainText(semantic), `Before\n🌐 Browser Complete\n${title}\nAfter`)
+  assert.equal(walk(semantic.nodes).filter((node) => node.type === 'strong').length, 1)
+  assert.equal(walk(semantic.nodes).filter((node) => node.type === 'link').length, 0)
+  assert.equal(JSON.stringify(dto), source)
+  assert.equal(
+    messagePlainText(messageSemantics(block(directive))!),
+    messagePlainText(parseMessageMarkdown(directive)),
+  )
+  assert.ok(walk(parseMessageMarkdown(directive).nodes).every((node) => node.text !== '🌐 Browser Complete'))
+  for (const newline of ['\n', '\r\n', '\r']) {
+    assert.equal(
+      messagePlainText(messageSemantics(block(directive + newline, 'codex'))!),
+      `🌐 Browser Complete\n${title}`,
+    )
+  }
+})
+
+test('browser completion preserves code examples, malformed syntax and other directives', () => {
+  const directive = '::browser-complete{title="Synthetic title"}'
+  for (const source of [
+    '`' + directive + '`',
+    '```\n' + directive + '\n```',
+    '~~~\n' + directive + '\n~~~',
+    '    ' + directive,
+  ]) {
+    const semantic = messageSemantics(block(source, 'codex'))!
+    assert.ok(messagePlainText(semantic).includes(directive))
+    assert.ok(walk(semantic.nodes).every((node) => node.type !== 'strong'))
+  }
+  for (const source of [
+    'Example: ' + directive,
+    directive + ' trailing text',
+    '::browser-complete{title="bad\\q"}',
+    '::browser-complete{title="unfinished}',
+    '::browser-complete{title="title" extra="value"}',
+    '::other-directive{title="title"}',
+    '- ' + directive,
+  ]) {
+    const semantic = messageSemantics(block(source, 'codex'))!
+    assert.ok(walk(semantic.nodes).every((node) => node.type !== 'strong'), source)
+    assert.ok(messagePlainText(semantic).includes('::'), source)
+  }
+})
+
 test('reference links retain Markdown semantics and reject unsafe destinations', () => {
   const valid = '[**한글 docs**][guide]\n\n[guide]: https://example.com/docs "Guide"'
   const semantic = parseMessageMarkdown(valid)

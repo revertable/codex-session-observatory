@@ -127,6 +127,38 @@ function contrast(foreground: string, background: string) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 const cases: Record<string, () => Promise<void>> = {
+  async 'browser completion uses existing text elements in every theme'() {
+    const title = 'Synthetic **title** <img src=x> &amp;'
+    const directive = `::browser-complete{title=${JSON.stringify(title)}}`
+    const userExample = '::browser-complete{title="Synthetic example"}'
+    for (const [theme, component] of themes) {
+      target.dataset.theme = theme
+      const blocks = [block(directive, 'codex'), block(userExample), block(code(directive), 'codex')]
+      const props = {
+        theme, isLoaded: true, publicReleaseStatus: null, showIdentityNote: false,
+        observedEventCounts: [], blocks, references: [], collapsedBlocks: {},
+        onToggleBlock: () => {}, messageIds: identifyMessages('synthetic.jsonl', blocks),
+      }
+      const instance = mount(Host, { target, props: { component: component as any, props } })
+      try {
+        await settle()
+        const messages = target.querySelectorAll<HTMLElement>('.message-content')
+        assert(messages.length === 3, `${theme}: message count`)
+        const completion = messages[0]
+        assert(completion.querySelector('strong')?.textContent === '🌐 Browser Complete', 'label')
+        assert(completion.querySelector('br'), 'title starts on a new line')
+        assert(completion.textContent === '🌐 Browser Complete' + title, 'title stays literal')
+        assert(messages[1].textContent === userExample, 'user example keeps existing rendering')
+        assert(messages[2].querySelector('code')?.textContent === directive, 'code stays literal')
+        assert(!completion.querySelector('button,details,a'), 'no additional controls')
+        inert(target)
+        const captured = serializeTranscript({ theme, blocks, references: [], observedEventCounts: [], collapsedBlocks: {} })
+        assert(captured.includes('🌐 Browser Complete\n' + title), 'capture follows displayed text')
+      } finally {
+        await unmount(instance)
+      }
+    }
+  },
   async 'literal text keeps whitespace, geometry, selection and fonts without token wrappers'() {
     const content =
       '한글 English  spaced **bold  text** *emphasis* [link  text](https://example.com/docs)\nnext line  \nhard break\n\n- first  item\n- **second** item\n\n3. third\n4. fourth\n\n' +

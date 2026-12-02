@@ -40,6 +40,25 @@ export interface MessageSemantics {
 
 const parser = new MarkdownIt({ html: false, linkify: false, typographer: false })
 parser.disable(['image', 'heading', 'lheading', 'blockquote', 'hr', 'strikethrough'])
+parser.block.ruler.before('paragraph', 'browser_complete', (state, start, _end, silent) => {
+  if (!state.env.browserComplete || state.level !== 0 || state.sCount[start] >= 4) return false
+  const line = state.src.slice(state.bMarks[start] + state.tShift[start], state.eMarks[start])
+  const match = /^::browser-complete\{title=("(?:[^"\\\r\n]|\\.)*")\}[ \t]*$/.exec(line)
+  if (!match) return false
+  let title: string
+  try {
+    title = JSON.parse(match[1])
+  } catch {
+    return false
+  }
+  if (!silent) {
+    const token = state.push('browser_complete', '', 0)
+    token.content = title
+    token.map = [start, start + 1]
+    state.line = start + 1
+  }
+  return true
+}, { alt: ['paragraph'] })
 const cache = new WeakMap<
   TranscriptBlockDto,
   { content: string; kind: string; value: MessageSemantics }
@@ -54,19 +73,31 @@ export function messageSemantics(block: TranscriptBlockDto): MessageSemantics | 
   const previous = cache.get(block)
   if (previous?.content === block.content && previous.kind === block.entry_type)
     return previous.value
-  const value = parseMessageMarkdown(block.content)
+  const value = parseMessageMarkdown(block.content, block.entry_type === 'codex')
   cache.set(block, { content: block.content, kind: block.entry_type, value })
   return value
 }
 
-export function parseMessageMarkdown(content: string): MessageSemantics {
-  return { nodes: convertTokens(parser.parse(content, {})) }
+export function parseMessageMarkdown(content: string, browserComplete = false): MessageSemantics {
+  return { nodes: convertTokens(parser.parse(content, { browserComplete })) }
 }
 
 function convertTokens(tokens: Token[]): MessageNode[] {
   const roots: MessageNode[] = []
   const stack: MessageNode[][] = [roots]
   for (const token of tokens) {
+    if (token.type === 'browser_complete') {
+      stack[stack.length - 1].push({
+        type: 'paragraph',
+        lines: token.map ?? undefined,
+        children: [
+          { type: 'strong', children: [{ type: 'text', text: '🌐 Browser Complete' }] },
+          { type: 'hard_break' },
+          { type: 'text', text: token.content },
+        ],
+      })
+      continue
+    }
     if (token.nesting === -1) {
       if (stack.length > 1) stack.pop()
       continue
