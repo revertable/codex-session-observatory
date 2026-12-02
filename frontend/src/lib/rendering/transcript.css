@@ -552,6 +552,7 @@
 
 .terminal-block-toggle {
   display: block;
+  white-space: normal;
   width: fit-content;
   border: 0;
   border-radius: 0;

@@ -133,11 +133,14 @@ const cases: Record<string, () => Promise<void>> = {
     const userExample = '::browser-complete{title="Synthetic example"}'
     for (const [theme, component] of themes) {
       target.dataset.theme = theme
+      target.style.width = '1100px'
       const blocks = [block(directive, 'codex'), block(userExample), block(code(directive), 'codex')]
+      const toggled: number[] = []
       const props = {
         theme, isLoaded: true, publicReleaseStatus: null, showIdentityNote: false,
         observedEventCounts: [], blocks, references: [], collapsedBlocks: {},
-        onToggleBlock: () => {}, messageIds: identifyMessages('synthetic.jsonl', blocks),
+        onToggleBlock: (index: number) => toggled.push(index), messageIds: identifyMessages('synthetic.jsonl', blocks),
+        onToggleCollection: () => {},
       }
       const instance = mount(Host, { target, props: { component: component as any, props } })
       try {
@@ -151,6 +154,33 @@ const cases: Record<string, () => Promise<void>> = {
         assert(messages[1].textContent === userExample, 'user example keeps existing rendering')
         assert(messages[2].querySelector('code')?.textContent === directive, 'code stays literal')
         assert(!completion.querySelector('button,details,a'), 'no additional controls')
+        if (theme === 'Terminal Style') {
+          for (const width of [720, 1100]) {
+            target.style.width = width + 'px'
+            await settle()
+            const buttons = target.querySelectorAll<HTMLButtonElement>('.terminal-block-toggle')
+            for (const [index, button] of [...buttons].entries()) {
+              const rect = button.getBoundingClientRect()
+              const lineHeight = parseFloat(getComputedStyle(button).lineHeight)
+              assert(rect.height <= lineHeight + 1, `${width}: role header occupies one line`)
+              assert(!button.innerText.includes('\n'), `${width}: no formatting newline in header`)
+              assert(button.innerText.startsWith('[v] ['), `${width}: marker precedes role`)
+              const timestamp = button.querySelector('time')!.getBoundingClientRect()
+              assert(timestamp.top >= rect.top - 1 && timestamp.bottom <= rect.bottom + 1, 'timestamp stays inside header row')
+              const range = document.createRange()
+              range.selectNodeContents(button)
+              for (const textRect of range.getClientRects())
+                assert(textRect.top >= rect.top - 1 && textRect.bottom <= rect.top + lineHeight + 1, 'marker, role and time share the same line')
+              const collection = button.parentElement!.querySelector('.collection-toggle')
+              if (collection) {
+                const collectionRect = collection.getBoundingClientRect()
+                assert(collectionRect.left >= rect.right, 'collection control does not overlap collapse target')
+              }
+              button.click()
+              assert(toggled.at(-1) === index, 'header click toggles its own message')
+            }
+          }
+        }
         inert(target)
         const captured = serializeTranscript({ theme, blocks, references: [], observedEventCounts: [], collapsedBlocks: {} })
         assert(captured.includes('🌐 Browser Complete\n' + title), 'capture follows displayed text')
