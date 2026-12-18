@@ -1,4 +1,4 @@
-Codex Session Observatory 2.1.2 - Portable Windows Build
+Codex Session Observatory 2.1.3 - Portable Windows Build
 =====================================================
 
 English

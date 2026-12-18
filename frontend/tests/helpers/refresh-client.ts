@@ -17,6 +17,8 @@ let rejectLoad: (error: Error) => void
 let requests = 0
 let selectedPath = 'session.jsonl'
 let requestedPath = ''
+let referenceFound = false
+let imageCalls: Record<string, unknown>[] = []
 const navigatorPage = () => ({
   snapshot_id: 'test',
   sessions_root: '.',
@@ -44,7 +46,9 @@ const navigatorPage = () => ({
   },
 })
 ;(window as any).__TAURI_INTERNALS__ = {
-  invoke: async (command: string, args?: { path?: string }) => {
+  invoke: async (command: string, args?: { path?: string; sourcePath?: string; fingerprint?: string }) => {
+    if (command === 'locate_created_session') return { status: referenceFound ? 'found' : 'not_found', path: referenceFound ? 'target.jsonl' : null, message: referenceFound ? 'Referenced session found.' : 'Referenced session not found locally.' }
+    if (command === 'open_message_image') { imageCalls.push(args ?? {}); return 'Image opened (embedded data).' }
     if (command === 'reload_session_navigator') return navigatorPage()
     if (command === 'resolve_jsonl_initial_directory') return '.'
     if (command === 'plugin:dialog|open') return selectedPath
@@ -300,4 +304,32 @@ const response: ParseResponseDto = {
     }
   }
   selectedPath = 'session.jsonl'
+}
+
+;(globalThis as any).__referenceNavigationCase = async () => {
+  selectedPath = 'source.jsonl'
+  referenceFound = false
+  imageCalls = []
+  const id = '11111111-2222-4333-8444-555555555555'
+  const initial = structuredClone(response)
+  initial.source.absolute_path = selectedPath
+  initial.parsed_chat_log.transcript_blocks[0] = { ...initial.parsed_chat_log.transcript_blocks[0], content: 'Raw synthetic attachment envelope', access: { source_line: 3, display_content: 'Actual request', created_threads: [], images: [{ name: 'Image #1', local_path: 'C:/synthetic/deleted.png', part_index: 2, fingerprint: 'synthetic-image', embedded: true }] } }
+  initial.parsed_chat_log.transcript_blocks[1] = { ...initial.parsed_chat_log.transcript_blocks[1], content: '::created-thread{threadId="' + id + '"}', access: { source_line: 0, display_content: null, images: [], created_threads: [id] } }
+  const instance = mount(App, { target })
+  try {
+    await settle(); await click('Session fixture'); resolveLoad(initial); await settle()
+    await click('Add to Collection')
+    const reference = () => target.querySelectorAll<HTMLButtonElement>('.message-reference')
+    reference()[0].click(); await settle()
+    assert(imageCalls.length === 1 && imageCalls[0].sourcePath === 'source.jsonl' && imageCalls[0].fingerprint === 'synthetic-image', 'image open uses verified source identity')
+    reference()[1].click(); await settle()
+    assert(status() === 'loaded' && target.textContent?.includes('Referenced session not found'), 'missing target preserves loaded session with visible status')
+    referenceFound = true
+    reference()[1].click(); await settle()
+    assert(requestedPath === 'target.jsonl' && status() === 'loading', 'reference uses shared session loading')
+    const next = structuredClone(response); next.source.absolute_path = 'target.jsonl'
+    resolveLoad(next); await settle()
+    assert(status() === 'loaded' && !target.querySelector('.message-reference'), 'target replaces source transcript')
+    assert(!target.querySelector('.collection-toggle[aria-pressed="true"]'), 'session navigation clears collection selection')
+  } finally { await unmount(instance); selectedPath = 'session.jsonl' }
 }

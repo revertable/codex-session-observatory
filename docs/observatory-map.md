@@ -120,6 +120,11 @@ the export index records preview availability. Recognized delegated tasks and
 ambient context do not become Worklog request units. Parsing never rewrites
 the source JSONL.
 
+Confirmed created-session results and structured image attachments carry small
+message-access references alongside the preserved message text. Images are read
+again and extracted only when opened. Rendering, cache, and output contracts are
+described in [message-access.md](message-access.md).
+
 Avoid decorative names that hide purpose.
 
 ---

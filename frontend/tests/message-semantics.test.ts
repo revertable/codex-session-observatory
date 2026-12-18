@@ -1,3 +1,4 @@
+import { serializeTranscript } from '../src/lib/rendering/transcript-capture.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
@@ -277,4 +278,39 @@ test('table cells retain existing entity and link security boundaries', () => {
     parseMessageMarkdown('| Cell |\n|---|\n| &lt;script&gt;alert(1)&lt;/script&gt; |').nodes,
   )
   assert.ok(cells.some((node) => node.type === 'text' && node.text?.includes('<script>')))
+})
+
+const createdId = '11111111-2222-4333-8444-555555555555'
+const createdMarker = '::created-thread{threadId="' + createdId + '"}'
+test('only confirmed standalone Codex markers become session references', () => {
+  const dto = block(createdMarker, 'codex')
+  dto.access = { source_line: 1, display_content: null, images: [], created_threads: [createdId] }
+  const before = JSON.stringify(dto)
+  assert.ok(walk(messageSemantics(dto)!.nodes).some((node) => node.reference === 'session:' + createdId))
+  assert.equal(JSON.stringify(dto), before)
+  for (const source of [String.fromCharCode(96) + createdMarker + String.fromCharCode(96), '~~~\n' + createdMarker + '\n~~~', '    ' + createdMarker, '> ' + createdMarker, 'Example: ' + createdMarker, createdMarker + ' trailing', createdMarker.slice(0,-1)]) {
+    dto.content = source
+    assert.ok(walk(messageSemantics(dto)!.nodes).every((node) => node.type !== 'reference'), source)
+  }
+  dto.content = createdMarker
+  dto.entry_type = 'you'
+  assert.ok(walk(messageSemantics(dto)!.nodes).every((node) => node.type !== 'reference'))
+  assert.ok(walk(messageSemantics(block(createdMarker, 'codex'))!.nodes).every((node) => node.type !== 'reference'))
+})
+
+test('attachment presentation keeps raw source and updates semantic cache for new image identity', () => {
+  const dto = block('Raw synthetic attachment envelope')
+  dto.access = { source_line: 3, display_content: 'Actual request', created_threads: [], images: [{ name: 'Image #1', part_index: 2, local_path: 'C:/synthetic/image.png', embedded: true, fingerprint: 'first' }] }
+  const before = JSON.stringify(dto)
+  const first = messageSemantics(dto)!
+  assert.equal(messagePlainText(first), 'Actual request\n📎 Image #1')
+  assert.equal(JSON.stringify(dto), before)
+  dto.access.images[0].fingerprint = 'second'
+  assert.notEqual(messageSemantics(dto), first)
+  for (const theme of ['Terminal Style', 'Markdown Style', 'DM Style', 'DM Style (Dark)'] as const) {
+    const capture = serializeTranscript({ theme, blocks: [dto], references: [], observedEventCounts: [], collapsedBlocks: {} })
+    assert.ok(capture.includes('Actual request'))
+    assert.ok(capture.includes('📎 Image #1'))
+    assert.ok(!capture.includes('Raw synthetic attachment'))
+  }
 })

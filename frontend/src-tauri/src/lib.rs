@@ -10,6 +10,7 @@ use backend::{
     session::navigator::{self, NavigatorService},
 };
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
 
 mod system_fonts;
 
@@ -325,15 +326,77 @@ fn resolve_jsonl_initial_directory(remembered_directory: Option<String>) -> Stri
         .into_owned()
 }
 
+#[tauri::command]
+async fn locate_created_session(
+    current_path: String,
+    thread_id: String,
+) -> api::ApiResult<api::LocateParentSessionResponseDto> {
+    tauri::async_runtime::spawn_blocking(move || {
+        api::locate_created_session(&current_path, &thread_id)
+    })
+    .await
+    .map_err(navigator_task_error)?
+}
+
+#[tauri::command]
+async fn open_message_image(
+    app: tauri::AppHandle,
+    tasks: tauri::State<'_, FileCommandTasks>,
+    source_path: String,
+    source_line: usize,
+    part_index: usize,
+    fingerprint: String,
+) -> api::ApiResult<String> {
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(navigator_task_error)?
+        .join("message-images-v1");
+    tasks
+        .run(move || {
+            let image = backend::image_access::prepare_image(
+                Path::new(&source_path),
+                source_line,
+                part_index,
+                &fingerprint,
+                &cache,
+            )
+            .map_err(|e| api::ErrorResponseDto::new("image_unavailable", e.to_string()))?;
+            tauri_plugin_opener::open_path(&image.path, None::<&str>)
+                .map_err(|e| api::ErrorResponseDto::new("image_open_failed", e.to_string()))?;
+            Ok(format!(
+                "Image opened ({}{}).",
+                if image.from_embedded {
+                    "embedded data"
+                } else {
+                    "local file"
+                },
+                if image.reused { "; cache reused" } else { "" }
+            ))
+        })
+        .await
+        .map_err(navigator_task_error)?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let cache = app.path().app_cache_dir()?.join("message-images-v1");
+            // Cache cleanup is best-effort at startup; an open reports failures.
+            if cache.exists() {
+                let _ = backend::image_access::cleanup_cache(&cache, 0);
+            }
+            Ok(())
+        })
         .manage(NavigatorState::default())
         .manage(FileCommandTasks::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_system_fonts,
+            locate_created_session,
+            open_message_image,
             search_sessions,
             reload_session_navigator,
             list_sessions_flat,

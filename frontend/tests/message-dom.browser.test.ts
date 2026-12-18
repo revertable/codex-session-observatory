@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { startClientHarness } from './helpers/client-dom-harness.ts'
 import assert from 'node:assert/strict'
+import { mkdir, writeFile } from 'node:fs/promises'
 
 let harness: Awaited<ReturnType<typeof startClientHarness>>
 before(
@@ -12,6 +13,54 @@ before(
 )
 after(async () => {
   await harness?.close()
+})
+
+test('reference links keep theme contrast, hover and keyboard access without button chrome', { timeout: 30000 }, async () => {
+  await harness.send('Emulation.setDeviceMetricsOverride', {
+    width: 1360, height: 900, deviceScaleFactor: 1, mobile: false,
+  })
+  await harness.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await harness.send('DOM.enable')
+  await harness.send('CSS.enable')
+  const screenshots = new URL('../node_modules/.cache/reference-ui-2.1.3/', import.meta.url)
+  await mkdir(screenshots, { recursive: true })
+  for (const [theme, name] of [
+    ['Terminal Style', 'terminal'], ['Markdown Style', 'markdown'],
+    ['DM Style', 'dm'], ['DM Style (Dark)', 'dm-dark'],
+  ]) {
+    await harness.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1250, y: 740 })
+    await harness.evaluate(`globalThis.__referenceStyleStart(${JSON.stringify(theme)})`)
+    try {
+      const resting = await harness.evaluate('globalThis.__referenceStyleCheck("rest")')
+      const screenshot = await harness.send('Page.captureScreenshot', {
+        format: 'png', captureBeyondViewport: true, clip: resting.clip,
+      })
+      await writeFile(new URL(name + '.png', screenshots), Buffer.from(screenshot.data, 'base64'))
+      const document = await harness.send('DOM.getDocument')
+      const reference = await harness.send('DOM.querySelector', {
+        nodeId: document.root.nodeId, selector: '.message-reference',
+      })
+      // Force the CSS state inside the test-owned headless page, independently
+      // of the host pointer. Keyboard activation below uses browser input.
+      await harness.send('CSS.forcePseudoState', { nodeId: reference.nodeId, forcedPseudoClasses: ['hover'] })
+      await harness.evaluate('globalThis.__referenceStyleCheck("hover")')
+      await harness.send('CSS.forcePseudoState', { nodeId: reference.nodeId, forcedPseudoClasses: [] })
+      for (const [index, key, code] of [[0, 'Enter', 13], [2, ' ', 32]] as const) {
+        await harness.evaluate(`globalThis.__referenceStyleFocusBefore(${index})`)
+        await harness.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await harness.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await harness.evaluate(`globalThis.__referenceStyleCheck("focus", ${index})`)
+        const event = { key, code: key === 'Enter' ? 'Enter' : 'Space', windowsVirtualKeyCode: code }
+        await harness.send('Input.dispatchKeyEvent', {
+          type: 'keyDown', ...event, text: key === 'Enter' ? '\r' : ' ',
+        })
+        await harness.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event })
+      }
+      await harness.evaluate('globalThis.__referenceStyleActivated()')
+    } finally {
+      await harness.evaluate('globalThis.__referenceStyleStop()')
+    }
+  }
 })
 
 test(
@@ -683,6 +732,7 @@ test(
 )
 
 for (const name of [
+  'message references activate once and survive Refresh across all themes',
   'browser completion uses existing text elements in every theme',
   'literal text keeps whitespace, geometry, selection and fonts without token wrappers',
   'DM inline code is readable in both speaker bubbles without changing other themes or fenced code',
@@ -814,3 +864,8 @@ test(
     }
   },
 )
+
+test('App opens attachment references and navigates created sessions through the load workflow', { timeout: 60000 }, async () => {
+  const app = await startClientHarness({ entry: fileURLToPath(new URL('./helpers/refresh-client.ts', import.meta.url)).replaceAll('\\', '/') })
+  try { await app.evaluate('globalThis.__referenceNavigationCase()') } finally { await app.close() }
+})

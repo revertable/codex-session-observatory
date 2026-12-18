@@ -39,6 +39,8 @@ function inlineText(nodes: MessageNode[]): string {
 
 function nodeText(node: MessageNode): string {
   switch (node.type) {
+    case 'reference':
+      return node.reference?.startsWith('session:') ? 'Created session: ' + node.reference.slice(8) : node.text ?? ''
     case 'text':
     case 'code_inline':
     case 'code_block':

@@ -14,6 +14,8 @@
     exportWorklog,
     getAppVersion,
     locateParentSession,
+    locateCreatedSession,
+    openMessageImage,
     parseSelectedJsonl,
     selectWorklogParentDirectory,
     resolveNavigatorSession,
@@ -46,6 +48,8 @@
   import { serializeTranscript } from './lib/rendering/transcript-capture'
   import { transcriptScopeChanged } from './lib/rendering/transcript-scope'
   import { type TranscriptThemeName } from './lib/rendering/transcript-themes'
+  import { provideMessageActions } from './lib/rendering/message-access-context'
+  import type { TranscriptBlockDto } from './lib/parse-contract'
   import type { ApiErrorDto } from './lib/parse-contract'
   import { isSpecializedSession } from './lib/specialized-session'
   import { checkPublicReleaseStatus, type PublicReleaseStatus } from './lib/update-check'
@@ -73,6 +77,65 @@
   $: collectedBlocks = workflow.observations.transcript_blocks.map((block) =>
     collectedIds.has(messageIds.get(block) ?? ''),
   )
+
+  function messageSource(block: TranscriptBlockDto): string {
+    if (
+      workflow.status !== 'loaded' ||
+      !workflow.loaded_file.metadata ||
+      !workflow.all_observations.transcript_blocks.some(
+        (current) => current.content === block.content &&
+          JSON.stringify(current.access) === JSON.stringify(block.access),
+      )
+    )
+      throw new Error('The message source has changed. Refresh the session.')
+    return workflow.loaded_file.metadata.absolute_path
+  }
+
+  provideMessageActions({
+    async openSession(block, threadId) {
+      const path = messageSource(block)
+      if (!block.access?.created_threads.includes(threadId))
+        throw new Error('Unconfirmed session reference.')
+      if (isLocatingParentSession) return
+      isLocatingParentSession = true
+      const generation = loadGeneration
+      const token = feedback.begin('session-reference', 'Finding referenced session locally…', true)
+      try {
+        const result = await locateCreatedSession(path, threadId)
+        if (generation !== loadGeneration) return
+        if (result.status !== 'found' || !result.path) throw new Error(result.message)
+        selectJsonl(result.path)
+        await loadSelectedJsonl(result.path)
+        if (workflow.status === 'loaded')
+          feedback.finish(
+            feedback.begin('session-reference', '', true),
+            'success',
+            'Referenced session opened.',
+          )
+      } catch (error) {
+        const message = normalizeLoadError(error).message
+        feedback.finish(token, 'error', message)
+        throw new Error(message)
+      } finally {
+        isLocatingParentSession = false
+      }
+    },
+    async openImage(block, partIndex) {
+      const path = messageSource(block)
+      const access = block.access
+      const image = access?.images.find((image) => image.part_index === partIndex)
+      if (!access || !image) throw new Error('Image reference is unavailable.')
+      const token = feedback.begin('image', 'Opening attached image…', true)
+      try {
+        const message = await openMessageImage(path, access.source_line, partIndex, image.fingerprint)
+        feedback.finish(token, 'success', message)
+      } catch (error) {
+        const message = normalizeLoadError(error).message
+        feedback.finish(token, 'error', message)
+        throw new Error(message)
+      }
+    },
+  })
 
   function toggleCollection(index: number) {
     const block = workflow.observations.transcript_blocks[index]

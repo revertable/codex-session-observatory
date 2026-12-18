@@ -143,3 +143,17 @@ test('attachment memo is message-local and preserves identity for equal source o
   assert.notEqual(memo('*two*', parseMessageMarkdown('*two*')), attachment)
   assert.notEqual(createMessageAttachment(() => {})('**one**', first), attachment)
 })
+
+test('reference buttons use explicit actions and attachment identity invalidates DOM reuse', () => {
+  const node: MessageNode = { type: 'reference', text: '📎 Image #1', reference: 'image:2' }
+  const { fragment, links } = buildMessageDom(recordingDocument, [node])
+  const button = (fragment as unknown as RecordedNode).children[0]
+  assert.equal(button.tag, 'button')
+  assert.equal(button.attributes.type, 'button')
+  assert.equal(links.get(button as unknown as Element), 'reference:image:2')
+  const attachment = createMessageAttachment(() => {})
+  const semantic = { nodes: [node] }
+  const first = attachment('same source', semantic, 'first image')
+  assert.equal(first, attachment('same source', { nodes: [node] }, 'first image'))
+  assert.notEqual(first, attachment('same source', semantic, 'second image'))
+})

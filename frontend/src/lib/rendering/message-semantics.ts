@@ -4,6 +4,7 @@ import type { TranscriptBlockDto } from '../parse-contract'
 import { validatedExternalUrl } from './external-links.ts'
 
 export type MessageNodeType =
+  | 'reference'
   | 'text'
   | 'strong'
   | 'emphasis'
@@ -24,6 +25,7 @@ export type MessageNodeType =
   | 'table_cell'
 
 export interface MessageNode {
+  reference?: string
   type: MessageNodeType
   text?: string
   children?: MessageNode[]
@@ -59,9 +61,26 @@ parser.block.ruler.before('paragraph', 'browser_complete', (state, start, _end, 
   }
   return true
 }, { alt: ['paragraph'] })
+parser.block.ruler.before('paragraph', 'created_thread', (state, start, _end, silent) => {
+  if (!state.env.browserComplete || state.level !== 0 || state.tShift[start] !== 0) return false
+  const line = state.src.slice(state.bMarks[start], state.eMarks[start])
+  const match = /^::created-thread\{threadId="([0-9a-fA-F-]{36})"\}$/.exec(line)
+  if (
+    !match ||
+    !Array.isArray(state.env.createdThreads) ||
+    !state.env.createdThreads.includes(match[1])
+  ) return false
+  if (!silent) {
+    const token = state.push('created_thread', '', 0)
+    token.content = match[1]
+    token.map = [start, start + 1]
+    state.line = start + 1
+  }
+  return true
+}, { alt: ['paragraph'] })
 const cache = new WeakMap<
   TranscriptBlockDto,
-  { content: string; kind: string; value: MessageSemantics }
+  { content: string; kind: string; access: string; value: MessageSemantics }
 >()
 
 export function isMarkdownMessage(block: TranscriptBlockDto): boolean {
@@ -70,22 +89,59 @@ export function isMarkdownMessage(block: TranscriptBlockDto): boolean {
 
 export function messageSemantics(block: TranscriptBlockDto): MessageSemantics | null {
   if (!isMarkdownMessage(block)) return null
+  const access = JSON.stringify(block.access ?? null)
   const previous = cache.get(block)
-  if (previous?.content === block.content && previous.kind === block.entry_type)
+  if (
+    previous?.content === block.content &&
+    previous.kind === block.entry_type &&
+    previous.access === access
+  )
     return previous.value
-  const value = parseMessageMarkdown(block.content, block.entry_type === 'codex')
-  cache.set(block, { content: block.content, kind: block.entry_type, value })
+  const value = parseMessageMarkdown(
+    block.access?.display_content ?? block.content,
+    block.entry_type === 'codex',
+    block.access?.created_threads,
+  )
+  if (block.access?.images.length)
+    value.nodes.push({
+      type: 'paragraph',
+      children: block.access.images.flatMap((image, index) => [
+        ...(index ? [{ type: 'text' as const, text: '  ' }] : []),
+        {
+          type: 'reference' as const,
+          text: '📎 ' + image.name,
+          reference: 'image:' + image.part_index,
+        },
+      ]),
+    })
+  cache.set(block, { content: block.content, kind: block.entry_type, access, value })
   return value
 }
 
-export function parseMessageMarkdown(content: string, browserComplete = false): MessageSemantics {
-  return { nodes: convertTokens(parser.parse(content, { browserComplete })) }
+export function parseMessageMarkdown(
+  content: string,
+  browserComplete = false,
+  createdThreads: readonly string[] = [],
+): MessageSemantics {
+  return { nodes: convertTokens(parser.parse(content, { browserComplete, createdThreads })) }
 }
 
 function convertTokens(tokens: Token[]): MessageNode[] {
   const roots: MessageNode[] = []
   const stack: MessageNode[][] = [roots]
   for (const token of tokens) {
+    if (token.type === 'created_thread') {
+      stack[stack.length - 1].push({
+        type: 'paragraph',
+        lines: token.map ?? undefined,
+        children: [{
+          type: 'reference',
+          text: '↗ Session · ' + token.content.slice(0, 8) + '…',
+          reference: 'session:' + token.content,
+        }],
+      })
+      continue
+    }
     if (token.type === 'browser_complete') {
       stack[stack.length - 1].push({
         type: 'paragraph',

@@ -1,5 +1,7 @@
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SessionProvenance {
+    pub message_access: Vec<Option<Box<crate::message_access::MessageAccess>>>,
+    pub created_threads: Vec<String>,
     pub referenced_conversations: Vec<ReferencedConversation>,
 }
 

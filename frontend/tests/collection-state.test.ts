@@ -323,3 +323,11 @@ test('missing and invalid timestamps match Transcript omission; same-second mess
   const ids = [...identifyMessages('one.jsonl', blocks).values()]
   assert.notEqual(ids[0], ids[1])
 })
+
+test('identical source text with different attachments has independent collection identity', () => {
+  const base = { entry_type: 'you' as const, label: '[YOU]', title: '[YOU]', timestamp: null, content: 'Same request', access: { source_line: 1, display_content: 'Same request', created_threads: [], images: [{ name: 'Image #1', part_index: 2, local_path: 'C:/synthetic/image.png', embedded: true, fingerprint: 'first' }] } }
+  const next = { ...base, access: { ...base.access, images: [{ ...base.access.images[0], fingerprint: 'second' }] } }
+  const ids = identifyMessages('synthetic.jsonl', [base, next])
+  assert.notEqual(ids.get(base), ids.get(next))
+  assert.equal(ids.get(base), identifyMessages('synthetic.jsonl', [structuredClone(base)]).values().next().value)
+})

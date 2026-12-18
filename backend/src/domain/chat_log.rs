@@ -41,7 +41,25 @@ impl ParsedChatLog {
                 .filter(|(entry, _)| filter.allows(entry.kind))
                 .map(|(_, timestamp)| timestamp.clone())
                 .collect(),
-            session_provenance: self.session_provenance.clone(),
+            session_provenance: {
+                let mut provenance = self.session_provenance.clone();
+                if !provenance.message_access.is_empty() {
+                    provenance.message_access = self
+                        .entries
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, entry)| filter.allows(entry.kind))
+                        .map(|(index, _)| {
+                            self.session_provenance
+                                .message_access
+                                .get(index)
+                                .cloned()
+                                .flatten()
+                        })
+                        .collect();
+                }
+                provenance
+            },
             parsed_candidates: self.parsed_candidates,
             ignored_lines: self.ignored_lines,
             malformed_lines: self.malformed_lines,
@@ -294,6 +312,7 @@ mod tests {
             entry_timestamps: vec![None; 2],
             session_provenance: SessionProvenance {
                 referenced_conversations: vec![reference.clone()],
+                ..SessionProvenance::default()
             },
             parsed_candidates: 2,
             ignored_lines: 0,

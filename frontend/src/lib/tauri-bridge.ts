@@ -171,3 +171,15 @@ function parentDirectory(path: string): string | null {
 
   return normalized.slice(0, lastSeparator)
 }
+
+export function locateCreatedSession(currentPath: string, threadId: string): Promise<LocateParentSessionResponse> {
+  return invoke('locate_created_session', { currentPath, threadId })
+}
+export function openMessageImage(
+  sourcePath: string,
+  sourceLine: number,
+  partIndex: number,
+  fingerprint: string,
+): Promise<string> {
+  return invoke('open_message_image', { sourcePath, sourceLine, partIndex, fingerprint })
+}

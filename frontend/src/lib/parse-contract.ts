@@ -76,7 +76,23 @@ export interface RenderedEntryDto {
   content: string
 }
 
+export interface ImageReferenceDto {
+  name: string
+  part_index: number
+  local_path: string
+  embedded: boolean
+  fingerprint: string
+}
+
+export interface MessageAccessDto {
+  source_line: number
+  display_content: string | null
+  images: ImageReferenceDto[]
+  created_threads: string[]
+}
+
 export interface TranscriptBlockDto {
+  access?: MessageAccessDto
   entry_type: EntryKind
   label: string
   title: string

@@ -18,6 +18,7 @@ use super::user_transport::{
 
 #[derive(Clone, Debug)]
 struct ParsedCandidate {
+    access: Option<Box<crate::message_access::MessageAccess>>,
     entry: RenderedEntry,
     stable_slot: Option<usize>,
     source: CandidateSource,
@@ -203,6 +204,7 @@ fn parse_bufread<R: BufRead>(mut reader: R) -> io::Result<ParsedChatLog> {
     let mut malformed_lines = 0;
     let mut observed_event_counts = IndexMap::new();
     let mut line_buffer = Vec::new();
+    let mut source_line = 0;
 
     loop {
         line_buffer.clear();
@@ -210,12 +212,15 @@ fn parse_bufread<R: BufRead>(mut reader: R) -> io::Result<ParsedChatLog> {
             break;
         }
 
+        source_line += 1;
         let decoded_line = String::from_utf8_lossy(&line_buffer);
         let line = decoded_line.trim();
         if line.is_empty() {
             continue;
         }
 
+        crate::message_access::observe_creation(line, &mut session_provenance.created_threads);
+        let mut access = None;
         let extracted = match serde_json::from_str::<EnvelopeFields<'_>>(line) {
             Ok(envelope) => {
                 let top_type = json_string(envelope.type_name);
@@ -237,19 +242,54 @@ fn parse_bufread<R: BufRead>(mut reader: R) -> io::Result<ParsedChatLog> {
                         payload_type.as_deref(),
                     );
 
-                    match extract_typed_focused_seed(
-                        line,
-                        &envelope,
-                        payload.as_ref(),
-                        top_type.as_deref(),
-                        payload_type.as_deref(),
-                    ) {
-                        Some(Some(seed)) => vec![seed],
-                        Some(None) => Vec::new(),
-                        None => {
-                            let value = serde_json::from_str::<Value>(line)
-                                .expect("validated JSON object must deserialize as Value");
-                            extract_candidate_seeds(&value)
+                    let attachment_seed = payload.as_ref().and_then(|p| {
+                        if top_type.as_deref() != Some("response_item")
+                            || payload_type.as_deref() != Some("message")
+                            || json_string(p.role).as_deref() != Some("user")
+                        {
+                            return None;
+                        }
+                        let content = p.content?;
+                        if !content.get().contains("# Files mentioned by the user:")
+                            || p.internal_chat_message_metadata_passthrough.is_some_and(
+                                |metadata| {
+                                    metadata
+                                        .get()
+                                        .contains("additional_content.codex_apps_open_page")
+                                },
+                            )
+                        {
+                            return None;
+                        }
+                        let (details, text) =
+                            crate::message_access::attachment_with_text(content, source_line)?;
+                        access = Some(details);
+                        Some(CandidateSeed {
+                            entry: CandidateEntry::User(Cow::Owned(text)),
+                            source: CandidateSource::ResponseMessage,
+                            stable_id: typed_focused_stable_id(payload_type.as_deref(), p),
+                            timestamp: typed_timestamp(&envelope)
+                                .or_else(|| typed_payload_timestamp(p)),
+                            is_user_message: true,
+                        })
+                    });
+                    if let Some(seed) = attachment_seed {
+                        vec![seed]
+                    } else {
+                        match extract_typed_focused_seed(
+                            line,
+                            &envelope,
+                            payload.as_ref(),
+                            top_type.as_deref(),
+                            payload_type.as_deref(),
+                        ) {
+                            Some(Some(seed)) => vec![seed],
+                            Some(None) => Vec::new(),
+                            None => {
+                                let value = serde_json::from_str::<Value>(line)
+                                    .expect("validated JSON object must deserialize as Value");
+                                extract_candidate_seeds(&value)
+                            }
                         }
                     }
                 }
@@ -275,18 +315,47 @@ fn parse_bufread<R: BufRead>(mut reader: R) -> io::Result<ParsedChatLog> {
                 if let Some(reference) = reference {
                     session_provenance.observe_reference(reference);
                 }
-                if let Some(candidate) = candidate {
+                if let Some(mut candidate) = candidate {
+                    let mut stable_key = stable_key;
+                    if candidate.entry.kind == RenderedEntryKind::You {
+                        candidate.access = access.clone().map(Box::new);
+                        if let (Some(key), Some(details)) = (&mut stable_key, &candidate.access) {
+                            key.push_str(&format!(":{:?}", details.images));
+                        }
+                    }
+                    if candidate.entry.kind == RenderedEntryKind::Codex
+                        && candidate.entry.content.contains("::created-thread{")
+                    {
+                        let threads = crate::message_access::assistant_markers(
+                            line,
+                            &session_provenance.created_threads,
+                        );
+                        if !threads.is_empty() {
+                            candidate.access =
+                                Some(Box::new(crate::message_access::MessageAccess {
+                                    created_threads: threads,
+                                    ..Default::default()
+                                }));
+                        }
+                    }
                     candidates.push(candidate, stable_key);
                 }
             }
         }
     }
 
-    let (entries, entry_timestamps) = candidates
-        .finish()
-        .into_iter()
-        .map(|candidate| (candidate.entry, candidate.timestamp))
-        .unzip();
+    let mut entries = Vec::new();
+    let mut entry_timestamps = Vec::new();
+    for candidate in candidates.finish() {
+        if candidate.access.is_some() || !session_provenance.message_access.is_empty() {
+            session_provenance
+                .message_access
+                .resize_with(entries.len(), || None);
+            session_provenance.message_access.push(candidate.access);
+        }
+        entries.push(candidate.entry);
+        entry_timestamps.push(candidate.timestamp);
+    }
 
     Ok(ParsedChatLog {
         parsed_candidates,
@@ -438,6 +507,22 @@ fn typed_text(raw: Option<&RawValue>) -> Option<Cow<'_, str>> {
     if raw.get().trim_start().starts_with('"') {
         return json_string(Some(raw));
     }
+    if raw.get().trim_start().starts_with('[') {
+        // Borrow image URLs as raw JSON so ordinary loading never copies Base64.
+        if let Ok(parts) = serde_json::from_str::<Vec<crate::message_access::Part>>(raw.get()) {
+            if parts.iter().all(|p| {
+                p.kind == Some("input_image")
+                    || matches!(p.kind, Some("input_text" | "output_text")) && p.text.is_some()
+            }) {
+                let text = parts
+                    .iter()
+                    .filter_map(|p| p.text.as_deref())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return (!text.trim().is_empty()).then(|| Cow::Owned(text.trim().to_owned()));
+            }
+        }
+    }
     let value = serde_json::from_str::<Value>(raw.get()).ok()?;
     text_from_value(&value).map(Cow::Owned)
 }
@@ -529,15 +614,10 @@ fn typed_response_message<'a>(payload: &PayloadFields<'a>) -> Option<CandidateEn
             payload.content,
             payload.internal_chat_message_metadata_passthrough,
         ) {
-            if let (Ok(content), Ok(metadata)) = (
-                serde_json::from_str::<Value>(content.get()),
-                serde_json::from_str::<Value>(metadata.get()),
-            ) {
-                if let Some(projected) = project_app_user_content(&content, &metadata) {
-                    return projected
-                        .and_then(|text| trimmed_nonempty(Cow::Owned(text)))
-                        .map(CandidateEntry::User);
-                }
+            if let Some(projected) = project_app_raw_content(content, metadata) {
+                return projected
+                    .and_then(|text| trimmed_nonempty(Cow::Owned(text)))
+                    .map(CandidateEntry::User);
             }
         }
     }
@@ -712,6 +792,7 @@ fn parsed_candidate(
         .map(|stable_id| format!("{}:{stable_id}", rendered_kind_key(entry.kind)));
 
     let candidate = ParsedCandidate {
+        access: None,
         entry,
         stable_slot: None,
         source: seed.source,
@@ -1007,6 +1088,11 @@ fn should_suppress_adjacent_duplicate(
     {
         return false;
     }
+    if let (Some(left), Some(right)) = (&previous.access, &candidate.access) {
+        if left.images != right.images {
+            return false;
+        }
+    }
     if previous.entry.kind != candidate.entry.kind
         || !normalized_text_eq(&previous.entry.content, &candidate.entry.content)
     {
@@ -1056,6 +1142,17 @@ fn is_known_duplicate_source_pair(left: CandidateSource, right: CandidateSource)
 }
 
 fn should_replace_candidate(current: &ParsedCandidate, candidate: &ParsedCandidate) -> bool {
+    let current_images = current
+        .access
+        .as_ref()
+        .is_some_and(|access| !access.images.is_empty());
+    let candidate_images = candidate
+        .access
+        .as_ref()
+        .is_some_and(|access| !access.images.is_empty());
+    if current_images != candidate_images {
+        return candidate_images;
+    }
     should_replace_metadata(
         current.source.priority(),
         current.entry.content.len(),
@@ -3126,4 +3223,46 @@ mod tests {
         assert!(max_requested.get() <= 8 * 1024);
         assert!(RECORDS * RECORD.len() > max_requested.get() * 100);
     }
+}
+
+fn project_app_raw_content(content: &RawValue, metadata: &RawValue) -> Option<Option<String>> {
+    if !metadata
+        .get()
+        .contains("additional_content.codex_apps_open_page")
+    {
+        return None;
+    }
+    let parts: Vec<&RawValue> = serde_json::from_str(content.get()).ok()?;
+    let metadata: Value = serde_json::from_str(metadata.get()).ok()?;
+    let kinds = metadata.get("content_item_kinds")?.as_array()?;
+    if parts.len() != kinds.len() || kinds.iter().any(|kind| !kind.is_string()) {
+        return None;
+    }
+    let mut found = false;
+    let mut text = Vec::new();
+    for (part, kind) in parts.iter().zip(kinds) {
+        let header = serde_json::from_str::<crate::message_access::Part>(part.get()).ok();
+        if kind == "additional_content.codex_apps_open_page"
+            && header
+                .as_ref()
+                .is_some_and(|p| p.kind == Some("input_text") && p.text.is_some())
+        {
+            found = true;
+            continue;
+        }
+        if header
+            .as_ref()
+            .is_some_and(|p| p.kind == Some("input_image"))
+        {
+            continue;
+        }
+        if let Some(value) = typed_text(Some(part)) {
+            text.push(value.into_owned());
+        }
+    }
+    if !found {
+        return None;
+    }
+    let joined = text.join("\n").trim().to_owned();
+    Some((!joined.is_empty()).then_some(joined))
 }

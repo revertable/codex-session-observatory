@@ -127,6 +127,52 @@ function contrast(foreground: string, background: string) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 const cases: Record<string, () => Promise<void>> = {
+  async 'message references activate once and survive Refresh across all themes'() {
+    const id = '11111111-2222-4333-8444-555555555555'
+    const calls: string[] = []
+    for (const [theme, component] of themes) {
+      const user = { ...block('Raw synthetic envelope'), access: { source_line: 3, display_content: 'Actual synthetic request', created_threads: [], images: [
+        { name: 'Image #1', part_index: 2, local_path: 'C:/synthetic/deleted.png', embedded: true, fingerprint: 'first' },
+        { name: 'Image #2', part_index: 5, local_path: 'C:/synthetic/deleted2.png', embedded: true, fingerprint: 'second' },
+      ] } }
+      const codex = { ...block('::created-thread{threadId="' + id + '"}', 'codex'), access: { source_line: 0, display_content: null, images: [], created_threads: [id] } }
+      const blocks = [user, codex]
+      const props = { theme, isLoaded: true, publicReleaseStatus: null, showIdentityNote: false, observedEventCounts: [], blocks, references: [], collapsedBlocks: {}, onToggleBlock() {}, messageIds: identifyMessages('synthetic.jsonl', blocks) }
+      let fail = false
+      const actions = {
+        async openSession(_block: unknown, threadId: string) { calls.push('session:' + threadId) },
+        async openImage(current: typeof user, partIndex: number) { calls.push('image:' + partIndex + ':' + current.access.images[0].fingerprint); if (fail) throw new Error('Image unavailable: synthetic missing file') },
+      }
+      const instance = mount(Host, { target, props: { component: component as any, props, actions } })
+      try {
+        target.dataset.theme = theme
+        await settle()
+        let buttons = target.querySelectorAll<HTMLButtonElement>('.message-reference')
+        assert(buttons.length === 3, theme + ': concise reference count')
+        assert(!target.querySelector('img,canvas,video'), 'no preview or image resource')
+        assert(!target.textContent?.includes('Raw synthetic envelope'), 'metadata separated from request')
+        const original = buttons[0]
+        const before = calls.length
+        buttons[0].click(); buttons[2].click(); await settle()
+        assert(calls.length === before + 2 && calls.at(-1) === 'session:' + id, 'actions fire once')
+        const refreshed = structuredClone(blocks)
+        instance.replace({ ...props, blocks: refreshed, messageIds: identifyMessages('synthetic.jsonl', refreshed) })
+        await settle()
+        assert(target.querySelector('.message-reference') === original, 'unchanged refresh retains reference DOM')
+        refreshed[0].access.images[0].fingerprint = 'changed'
+        const changed = structuredClone(refreshed)
+        instance.replace({ ...props, blocks: changed, messageIds: identifyMessages('synthetic.jsonl', changed) })
+        await settle()
+        buttons = target.querySelectorAll<HTMLButtonElement>('.message-reference')
+        assert(buttons[0] !== original, 'different image invalidates reused DOM')
+        fail = true
+        buttons[0].click(); await settle()
+        assert(calls.at(-1) === 'image:2:changed', 'current attachment identity reaches action')
+        assert(target.querySelector('.message-reference-status')?.textContent?.includes('Image unavailable'), 'failure visible beside message')
+        assert(getComputedStyle(buttons[0]).cursor === 'pointer', 'reference uses theme styling')
+      } finally { await unmount(instance) }
+    }
+  },
   async 'browser completion uses existing text elements in every theme'() {
     const title = 'Synthetic **title** <img src=x> &amp;'
     const directive = `::browser-complete{title=${JSON.stringify(title)}}`
@@ -738,5 +784,94 @@ const cases: Record<string, () => Promise<void>> = {
     target.replaceChildren()
   },
 }
+
+let referenceStyleHost: ReturnType<typeof mount<typeof Host>> | undefined
+let referenceStyleCalls: string[] = []
+let referenceStyleTheme = ''
+let keyboardStart: HTMLButtonElement | undefined
+;(globalThis as any).__referenceStyleStart = async (theme: string) => {
+  const component = themes.find(([name]) => name === theme)?.[1]
+  assert(component, 'known reference theme')
+  referenceStyleTheme = theme
+  referenceStyleCalls = []
+  target.dataset.theme = theme
+  target.style.width = '1100px'
+  const id = '11111111-2222-4333-8444-555555555555'
+  const user = { ...block('Synthetic attachment envelope'), access: {
+    source_line: 1, display_content: 'Synthetic request with two attached images.', created_threads: [],
+    images: [2, 5].map((part, index) => ({ name: 'Image #' + (index + 1), part_index: part,
+      local_path: 'C:/synthetic/image.png', embedded: true, fingerprint: 'synthetic-' + index })),
+  } }
+  const codex = { ...block('Created a session.\n\n::created-thread{threadId="' + id + '"}', 'codex'), label: '[CODEX]', title: '[CODEX]', access: {
+    source_line: 0, display_content: null, images: [], created_threads: [id],
+  } }
+  const blocks = [user, codex]
+  referenceStyleHost = mount(Host, { target, props: { component: component as any,
+    props: { theme, isLoaded: true, publicReleaseStatus: null, showIdentityNote: false,
+      observedEventCounts: [], blocks, references: [], collapsedBlocks: {}, onToggleBlock() {},
+      messageIds: identifyMessages('synthetic.jsonl', blocks) },
+    actions: {
+      async openImage(_block: unknown, part: number) { referenceStyleCalls.push('image:' + part) },
+      async openSession(_block: unknown, thread: string) { referenceStyleCalls.push('session:' + thread) },
+    },
+  } })
+  await settle()
+}
+;(globalThis as any).__referenceStyleCheck = async (stage: string, index = 0) => {
+  await settle()
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const refs = [...target.querySelectorAll<HTMLButtonElement>('.message-reference')]
+  assert(refs.length === 3, referenceStyleTheme + ': reference count')
+  for (const [position, reference] of refs.entries()) {
+    const style = getComputedStyle(reference)
+    assert(reference.tagName === 'BUTTON' && reference.type === 'button' && reference.tabIndex === 0, 'native keyboard semantics')
+    assert(['Top', 'Right', 'Bottom', 'Left'].every((side) => style.getPropertyValue('border-' + side.toLowerCase() + '-width') === '0px'), 'no rectangle border')
+    assert(style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none', 'no button background')
+    assert(style.padding === '0px' && style.boxShadow === 'none' && style.display === 'inline', 'inline text geometry')
+    assert(style.fontFamily === getComputedStyle(reference.parentElement!).fontFamily, 'body typography')
+    assert(style.cursor === 'pointer', 'pointer cursor')
+    const expected = referenceStyleTheme === 'Terminal Style' ? 'rgb(120, 200, 255)'
+      : referenceStyleTheme === 'Markdown Style' ? 'rgb(39, 107, 115)'
+      : referenceStyleTheme === 'DM Style' ? position < 2 ? 'rgb(255, 255, 255)' : 'rgb(37, 99, 169)'
+      : position < 2 ? 'rgb(242, 234, 255)' : 'rgb(196, 181, 253)'
+    assert(style.color === expected, 'reference theme and speaker color: ' + style.color)
+    let parent = reference.parentElement
+    while (parent && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement
+    assert(parent && contrast(style.color, getComputedStyle(parent).backgroundColor) >= 4.5, 'reference contrast')
+    if (stage === 'rest') assert(style.textDecorationLine === 'none', 'resting reference has no underline')
+  }
+  const reference = refs[index]
+  if (stage === 'hover') {
+    assert(getComputedStyle(reference).textDecorationLine.includes('underline'), 'hover underline')
+  }
+  if (stage === 'focus') {
+    assert(document.activeElement === reference && reference.matches(':focus-visible'), 'keyboard focus-visible')
+    const style = getComputedStyle(reference)
+    assert(style.outlineWidth === '2px' && style.outlineStyle === 'solid' && style.outlineColor === style.color, 'visible themed focus ring')
+    keyboardStart?.remove()
+  }
+  const rect = reference.getBoundingClientRect()
+  const bounds = target.getBoundingClientRect()
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2,
+    clip: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height, scale: 1 } }
+}
+;(globalThis as any).__referenceStyleFocusBefore = (index: number) => {
+  const reference = target.querySelectorAll('.message-reference')[index]
+  keyboardStart = document.createElement('button')
+  keyboardStart.textContent = 'Synthetic keyboard start'
+  keyboardStart.style.cssText = 'position:fixed;opacity:0;left:0;top:0'
+  reference.before(keyboardStart)
+  keyboardStart.focus()
+}
+;(globalThis as any).__referenceStyleActivated = async () => {
+  await settle()
+  assert(referenceStyleCalls.join('|') === 'image:2|session:11111111-2222-4333-8444-555555555555', 'Enter and Space activate the original actions once: ' + JSON.stringify(referenceStyleCalls))
+}
+;(globalThis as any).__referenceStyleStop = async () => {
+  keyboardStart?.remove()
+  if (referenceStyleHost) await unmount(referenceStyleHost)
+  referenceStyleHost = undefined
+}
+
 ;(globalThis as any).__domCases = cases
 ;(globalThis as any).__domReady = true

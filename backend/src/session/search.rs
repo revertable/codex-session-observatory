@@ -50,15 +50,18 @@ pub fn search_snapshot(
                 .and_then(|path| load_selected_file(&path).map_err(ErrorResponseDto::from_io));
             match parsed {
                 Ok(loaded) => {
-                    if loaded
-                        .into_compatible_chat_log()
-                        .entries
-                        .iter()
-                        .any(|entry| {
-                            entry.kind == RenderedEntryKind::You
-                                && entry.content.to_lowercase().contains(&needle)
-                        })
-                    {
+                    let parsed = loaded.into_compatible_chat_log();
+                    if parsed.entries.iter().enumerate().any(|(index, entry)| {
+                        let content = parsed
+                            .session_provenance
+                            .message_access
+                            .get(index)
+                            .and_then(Option::as_ref)
+                            .and_then(|access| access.display_content.as_deref())
+                            .unwrap_or(&entry.content);
+                        entry.kind == RenderedEntryKind::You
+                            && content.to_lowercase().contains(&needle)
+                    }) {
                         result.items.push(item.clone());
                     }
                 }

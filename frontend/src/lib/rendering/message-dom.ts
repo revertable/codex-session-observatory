@@ -26,6 +26,16 @@ function appendNodes(
     let element: HTMLElement
     let childParent: HTMLElement | undefined
     switch (node.type) {
+      case 'reference':
+        element = document.createElement('button')
+        element.setAttribute('type', 'button')
+        element.className = 'message-reference'
+        element.textContent = node.text ?? ''
+        element.title = node.reference?.startsWith('session:')
+          ? node.reference.slice(8)
+          : 'Open attached image'
+        links.set(element, 'reference:' + node.reference)
+        break
       case 'text':
         // Preserve literal text without an element for each token. Whitespace
         // belongs to the semantic parent, including table cells.
@@ -130,7 +140,7 @@ export function mountMessageDom(
   async function followLink(event: Event): Promise<void> {
     const ElementClass = host.ownerDocument.defaultView?.Element
     if (!active || !ElementClass || !(event.target instanceof ElementClass)) return
-    const anchor = event.target.closest('a')
+    const anchor = event.target.closest('a,button.message-reference')
     const href = anchor === null ? undefined : links.get(anchor)
     if (href === undefined) return
     event.preventDefault()
@@ -154,13 +164,17 @@ export function mountMessageDom(
 export function createMessageAttachment(
   onLinkStatus: (error: string) => void,
   openLink: (href: string) => Promise<void> = openExternalLink,
-): (content: string, semantic: MessageSemantics) => Attachment<HTMLElement> {
+): (content: string, semantic: MessageSemantics, identity?: string) => Attachment<HTMLElement> {
+  let previousIdentity: string | undefined
   let previousContent: string | undefined
   let previousSemantic: MessageSemantics | undefined
   let previousAttachment: Attachment<HTMLElement> | undefined
-  return (content, semantic) => {
+  return (content, semantic, identity = '') => {
     const unchanged =
-      previousAttachment && (content === previousContent || semantic === previousSemantic)
+      previousAttachment &&
+      previousIdentity === identity &&
+      (content === previousContent || semantic === previousSemantic)
+    previousIdentity = identity
     previousContent = content
     previousSemantic = semantic
     if (unchanged) return previousAttachment!

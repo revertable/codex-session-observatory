@@ -29,7 +29,15 @@ export function identifyMessages(
   const occurrences = new Map<string, number>()
   const keys = new Map<TranscriptBlockDto, string>()
   for (const block of blocks) {
-    const signature = JSON.stringify([sourcePath, block.entry_type, block.timestamp, block.content])
+    const signature = JSON.stringify([
+      sourcePath,
+      block.entry_type,
+      block.timestamp,
+      block.content,
+      ...(block.access?.images.length
+        ? [block.access.images.map((image) => [image.fingerprint, image.local_path])]
+        : []),
+    ])
     const occurrence = occurrences.get(signature) ?? 0
     occurrences.set(signature, occurrence + 1)
     keys.set(block, JSON.stringify([signature, occurrence]))

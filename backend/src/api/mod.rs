@@ -158,6 +158,8 @@ pub struct RenderedEntryDto {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct TranscriptBlockDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<crate::message_access::MessageAccess>,
     pub entry_type: EntryKindDto,
     pub label: &'static str,
     pub title: &'static str,
@@ -451,6 +453,12 @@ impl ParsedChatLogDto {
                 entry.kind,
                 parsed.entry_timestamps.get(index).cloned().flatten(),
                 Arc::new(entry.content.clone()),
+                parsed
+                    .session_provenance
+                    .message_access
+                    .get(index)
+                    .and_then(Option::as_deref)
+                    .cloned(),
             );
         }
         let visible_entries = entries.len();
@@ -501,6 +509,12 @@ impl ParsedChatLogDto {
                 entry.kind,
                 entry_timestamps.get(index).cloned().flatten(),
                 Arc::new(entry.content),
+                parsed
+                    .session_provenance
+                    .message_access
+                    .get(index)
+                    .and_then(Option::as_deref)
+                    .cloned(),
             );
         }
         let visible_entries = entries.len();
@@ -546,6 +560,7 @@ fn push_entry_dtos(
     kind: RenderedEntryKind,
     timestamp: Option<String>,
     content: Arc<String>,
+    access: Option<crate::message_access::MessageAccess>,
 ) {
     let label = kind.label();
     entries.push(RenderedEntryDto {
@@ -554,6 +569,7 @@ fn push_entry_dtos(
         content: Arc::clone(&content),
     });
     transcript_blocks.push(TranscriptBlockDto {
+        access,
         entry_type: EntryKindDto::from(kind),
         label,
         title: label,
@@ -880,6 +896,7 @@ mod tests {
                 title: Some("Design discussion".to_owned()),
                 preview_available: true,
             }],
+            ..SessionProvenance::default()
         };
 
         let dto = ParsedChatLogDto::from_domain(&parsed, &ChatEntryFilter::all());
@@ -1298,4 +1315,37 @@ mod tests {
         assert_eq!(json["parsed_chat_log"]["counters"]["visible_entries"], 5);
         assert_eq!(json["parsed_chat_log"]["entries"][3]["kind"], "task");
     }
+}
+
+/// Verify the source relationship independently of a frontend-provided ID.
+pub fn locate_created_session(
+    current_path: &str,
+    thread_id: &str,
+) -> ApiResult<LocateParentSessionResponseDto> {
+    let path = Path::new(current_path);
+    let loaded = session::load_file(path).map_err(ErrorResponseDto::from_io)?;
+    let can_show = loaded.descriptor.capabilities().can_show_transcript;
+    let parsed = loaded.into_compatible_chat_log();
+    if !can_show
+        || !crate::message_access::valid_thread_id(thread_id)
+        || !parsed
+            .session_provenance
+            .message_access
+            .iter()
+            .flatten()
+            .any(|access| access.created_threads.iter().any(|id| id == thread_id))
+    {
+        return Err(ErrorResponseDto::new(
+            "session_reference_unavailable",
+            "The source does not confirm this created session reference.",
+        ));
+    }
+    let mut response = LocateParentSessionResponseDto::from_domain(
+        session::locator::locate_parent_session(path, thread_id),
+    );
+    response.message = response
+        .message
+        .replace("Parent session", "Referenced session")
+        .replace("parent session", "referenced session");
+    Ok(response)
 }
